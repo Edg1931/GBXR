@@ -17,8 +17,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.gbxr.app.data.DebugDraft
 import com.gbxr.core.behavior.BotState
 import com.gbxr.core.model.BotProfile
 
@@ -35,11 +37,19 @@ fun CompanionScreen(
     onDone: (String) -> Unit,
     /** XR only: drop a place bot on the surface you're looking at. */
     onPlace: ((String) -> Unit)? = null,
+    notices: List<String> = emptyList(),
+    onSignOut: (() -> Unit)? = null,
+    debugDraft: DebugDraft? = null,
+    onDebugChange: ((DebugDraft) -> Unit)? = null,
+    onSaveDebug: (() -> Unit)? = null,
 ) {
     LazyColumn(
         modifier = Modifier.padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        items(notices) { note ->
+            Text(note, fontSize = 18.sp)
+        }
         items(bots, key = { it.id }) { bot ->
             val state = crew.states[bot.id] ?: BotState.IDLE
             Card(modifier = Modifier.fillMaxWidth()) {
@@ -71,14 +81,34 @@ fun CompanionScreen(
                 }
             }
         }
+        if (onSignOut != null) {
+            item {
+                OutlinedButton(onClick = onSignOut) { Text("Sign out", fontSize = 18.sp) }
+            }
+        }
+        if (debugDraft != null && onDebugChange != null && onSaveDebug != null) {
+            item {
+                DebugSettingsForm(draft = debugDraft, onChange = onDebugChange, onSave = onSaveDebug)
+            }
+        }
     }
 }
 
-/** The bot's main outfit color, so its card matches the character. */
-private fun accentOf(bot: BotProfile): Color =
-    bot.appearance?.palette?.firstOrNull()
+/**
+ * The bot's main outfit color. Near-black accents disappear on additive
+ * glasses, so those are lifted toward white.
+ */
+private fun accentOf(bot: BotProfile): Color {
+    val parsed = bot.appearance?.palette?.firstOrNull()
         ?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
-        ?: Color.Unspecified
+        ?: return Color.Unspecified
+    if (parsed.luminance() >= 0.35f) return parsed
+    return Color(
+        red = parsed.red + (1f - parsed.red) * 0.55f,
+        green = parsed.green + (1f - parsed.green) * 0.55f,
+        blue = parsed.blue + (1f - parsed.blue) * 0.55f,
+    )
+}
 
 private fun statusLabel(s: BotState) = when (s) {
     BotState.SLEEPING -> "Resting"

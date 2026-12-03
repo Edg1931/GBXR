@@ -5,9 +5,8 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Android XR: planes/anchors (desk, fridge door) and hand gestures. -->
+    <!-- Planes, hit tests, and persisted anchors. Requested at runtime before the XR session. -->
     <uses-permission android:name="android.permission.SCENE_UNDERSTANDING_COARSE" />
-    <uses-permission android:name="android.permission.HAND_TRACKING" />
 
     <!-- Runs on XR devices and as a 2D companion on phones/tablets. -->
     <uses-feature android:name="android.software.xr.api.spatial" android:required="false" />
@@ -18,7 +17,8 @@
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
             <property
                 android:name="android.window.PROPERTY_XR_ACTIVITY_START_MODE"
                 android:value="XR_ACTIVITY_START_MODE_FULL_SPACE_MANAGED" />

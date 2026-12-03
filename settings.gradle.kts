@@ -1,5 +1,7 @@
 pluginManagement {
     repositories {
+        // Google's Maven Central mirror. GitHub runners often get HTTP 429 from repo.maven.apache.org.
+        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
         gradlePluginPortal()
         mavenCentral()
         google {
@@ -14,6 +16,7 @@ pluginManagement {
 
 dependencyResolutionManagement {
     repositories {
+        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
         mavenCentral()
         google {
             content {

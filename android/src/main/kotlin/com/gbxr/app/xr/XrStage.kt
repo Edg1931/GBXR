@@ -1,16 +1,22 @@
 package com.gbxr.app.xr
 
-import android.app.Activity
 import android.content.Context
+import android.util.Log
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
 import androidx.xr.arcore.Anchor
 import androidx.xr.arcore.AnchorCreateSuccess
 import androidx.xr.arcore.ArDevice
+import androidx.xr.arcore.TrackingState
 import androidx.xr.arcore.hitTest
 import androidx.xr.runtime.AnchorPersistenceMode
+import androidx.xr.runtime.Config
 import androidx.xr.runtime.DeviceTrackingMode
 import androidx.xr.runtime.PlaneTrackingMode
 import androidx.xr.runtime.Session
+import androidx.xr.runtime.SessionConfigureSuccess
 import androidx.xr.runtime.SessionCreateSuccess
+import androidx.xr.runtime.XrDevice
 import androidx.xr.runtime.math.Pose
 import androidx.xr.runtime.math.Ray
 import androidx.xr.runtime.math.Vector3
@@ -25,6 +31,8 @@ import com.gbxr.core.model.BotProfile
 import com.gbxr.core.place.Vec3
 import java.nio.file.Paths
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * The only file that uses Jetpack XR (runtime, SceneCore, ARCore for Jetpack
@@ -37,25 +45,64 @@ import java.util.UUID
  *  - report head position/direction and anchor positions for the place-bot engine
  */
 @OptIn(ExperimentalGltfAnimationApi::class)
-class XrStage(private val activity: Activity) {
+class XrStage(private val activity: ComponentActivity) {
     private lateinit var session: Session
     private val anchors = mutableMapOf<String, Anchor>() // anchorId -> anchor
     private val avatars = mutableMapOf<String, GltfModelEntity>() // botId -> avatar
     private val playing = mutableMapOf<String, GltfAnimation>() // botId -> current animation
     private val prefs = activity.getSharedPreferences("gbxr_anchors", Context.MODE_PRIVATE)
 
-    /** False on phones/tablets: the app falls back to the 2D companion screen. */
-    fun start(): Boolean {
-        val result = runCatching { Session.create(activity) }.getOrNull()
-        session = (result as? SessionCreateSuccess)?.session ?: return false
-        session.configure(
-            session.config.copy(
-                planeTracking = PlaneTrackingMode.HORIZONTAL_AND_VERTICAL, // desks and fridge doors
-                deviceTracking = DeviceTrackingMode.LAST_KNOWN, // head pose for gaze triggers
-                anchorPersistence = AnchorPersistenceMode.LOCAL, // bots stay where you put them
-            ),
-        )
-        return true
+    /**
+     * False on phones, or when configure fails: the caller shows the 2D screen.
+     * Uses the lifecycle-owner [Session.create] and [DeviceTrackingMode.SPATIAL].
+     */
+    suspend fun start(): Boolean = try {
+        val created = withContext(Dispatchers.IO) {
+            Session.create(context = activity, lifecycleOwner = activity)
+        }
+        val opened = (created as? SessionCreateSuccess)?.session ?: return false
+        session = opened
+        val config = Config.Builder(opened.config)
+            .setPlaneTracking(PlaneTrackingMode.HORIZONTAL_AND_VERTICAL) // desks and fridge doors
+            .setDeviceTracking(DeviceTrackingMode.SPATIAL) // 6DoF head pose for gaze triggers
+            .setAnchorPersistence(AnchorPersistenceMode.LOCAL) // bots stay where you put them
+            .build()
+        when (val configured = opened.configure(config)) {
+            is SessionConfigureSuccess -> true
+            else -> {
+                Log.w(TAG, "XR configure declined (${configured.javaClass.simpleName}); using the 2D screen")
+                false
+            }
+        }
+    } catch (t: Throwable) {
+        Log.w(TAG, "XR unavailable, using the 2D screen: ${t.javaClass.simpleName}: ${t.message}")
+        false
+    }
+
+    /**
+     * Whether the glasses are on someone's face.
+     *
+     * Device availability uses STARTED for worn and CREATED for not worn.
+     * RESUMED is not a glasses signal (the activity itself reports that), so
+     * then we use AR tracking: TRACKING means on, anything else means off.
+     * If neither signal can be read, assume worn so a missing API does not
+     * silence the bots. Not yet checked on Aura hardware.
+     */
+    fun isWorn(): Boolean {
+        val deviceState = runCatching {
+            XrDevice.getCurrentDevice(activity).getLifecycle().currentState
+        }.getOrNull()
+        when (deviceState) {
+            Lifecycle.State.STARTED -> return true
+            Lifecycle.State.CREATED,
+            Lifecycle.State.INITIALIZED,
+            Lifecycle.State.DESTROYED,
+            -> return false
+            Lifecycle.State.RESUMED, null -> Unit
+        }
+        val tracking = runCatching { ArDevice.getInstance(session).state.value.trackingState }.getOrNull()
+            ?: return true
+        return tracking == TrackingState.TRACKING
     }
 
     /** Re-attach bots to the anchors saved last time. Returns botId -> anchorId. */
@@ -129,6 +176,8 @@ class XrStage(private val activity: Activity) {
         val entity = GltfModelEntity.create(session, model)
         entity.parent = AnchorSpace.create(session, anchor) // follows the anchor in the room
         entity.setScale(0.15f) // desk-sized companions
+        // Additive see-through optics (Aura) only add light. Dark outfits and
+        // black cloth render faint or disappear. Prefer light colors on the model.
         avatars[bot.id] = entity
         play(bot.id, BotState.IDLE)
     }
@@ -152,4 +201,8 @@ class XrStage(private val activity: Activity) {
     }
 
     private fun Vector3.toVec3() = Vec3(x, y, z)
+
+    private companion object {
+        const val TAG = "GBXR"
+    }
 }

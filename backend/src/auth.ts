@@ -5,9 +5,14 @@ import { HttpError } from "./context.js";
 export type Authenticator = (authorization: string | undefined) => Promise<string>;
 
 /**
- * Verifies the app's session JWT (Supabase Auth: Google sign-in etc.) and
- * returns the user id (`sub`). Every user brings their own account; all data
- * is keyed by this id.
+ * Verifies the app's session JWT (Supabase Auth: email and password, or any
+ * other provider configured in the project) and returns the user id (`sub`).
+ * Set SUPABASE_JWKS_URL to the project's JWKS endpoint. SUPABASE_JWT_SECRET
+ * is only a fallback for older shared-secret projects.
+ * Every user brings their own account; all data is keyed by this id.
+ *
+ * `dev:<userId>` is accepted only when DEV_AUTH is on. That flag is forced
+ * off when NODE_ENV=production or VERCEL=1.
  */
 export function createAuthenticator(cfg: Pick<Config, "supabaseJwtSecret" | "supabaseJwksUrl" | "devAuth">): Authenticator {
   const jwks = cfg.supabaseJwksUrl ? createRemoteJWKSet(new URL(cfg.supabaseJwksUrl)) : undefined;
