@@ -1,11 +1,19 @@
-// Android XR app. Not built in CI without an Android SDK (see settings.gradle.kts).
-// Jetpack XR libraries are pre-release: bump the versions below to the latest
-// from https://developer.android.com/jetpack/androidx/releases/xr-scenecore and
-// fix any renamed APIs in xr/XrStage.kt (the only file that touches them).
+// Android XR app. CI installs an Android SDK and assembles a debug APK.
+// Pass -Pgbxr.backendUrl=https://your-server (the GitHub variable GBXR_BACKEND_URL).
+// Optional: -Pgbxr.supabaseUrl and -Pgbxr.supabaseAnonKey. A debug build can
+// also set these on the settings screen. Jetpack XR runtime is 1.0; Compose XR is still rc.
 plugins {
     id("com.android.application") version "8.13.2"
     kotlin("android") version "2.2.21"
     id("org.jetbrains.kotlin.plugin.compose") version "2.2.21"
+}
+
+fun gradleProp(name: String): String = (findProperty(name) as String?)?.trim().orEmpty()
+
+/** A Java string literal. Concatenation keeps Gradle from interpolating `$` in the URL. */
+fun gradleString(value: String): String {
+    val escaped = value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "").replace("\r", "")
+    return "\"" + escaped + "\""
 }
 
 android {
@@ -18,7 +26,11 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
-        buildConfigField("String", "BACKEND_URL", "\"${project.findProperty("gbxr.backendUrl") ?: "http://10.0.2.2:8787"}\"")
+        // Loopback is the adb-reverse default. CI overrides it with -Pgbxr.backendUrl.
+        // 10.0.2.2 was emulator-only and is not allowed by the debug cleartext rule.
+        buildConfigField("String", "BACKEND_URL", gradleString(gradleProp("gbxr.backendUrl").ifEmpty { "http://127.0.0.1:8787" }))
+        buildConfigField("String", "SUPABASE_URL", gradleString(gradleProp("gbxr.supabaseUrl")))
+        buildConfigField("String", "SUPABASE_ANON_KEY", gradleString(gradleProp("gbxr.supabaseAnonKey")))
     }
     buildFeatures {
         compose = true
@@ -44,7 +56,7 @@ dependencies {
     implementation("androidx.camera:camera-camera2:1.5.1")
     implementation("androidx.camera:camera-lifecycle:1.5.1")
 
-    // Jetpack XR (pre-release; update versions).
+    // Jetpack XR runtime 1.0. Compose XR is still a release candidate.
     implementation("androidx.xr.runtime:runtime:1.0.0")
     implementation("androidx.xr.scenecore:scenecore:1.0.0")
     implementation("androidx.xr.arcore:arcore:1.0.0")

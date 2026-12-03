@@ -17,6 +17,19 @@ export interface Config {
   cronSecret?: string;
 }
 
+/**
+ * Local testing only. `DEV_AUTH=1` accepts `dev:<userId>` tokens.
+ * Production (`NODE_ENV=production`) and any Vercel process (`VERCEL=1`, including preview) ignore it.
+ */
+export function devAuthFromEnv(env: NodeJS.ProcessEnv, warn: (message: string) => void = console.warn): boolean {
+  if (env.DEV_AUTH !== "1") return false;
+  if (env.NODE_ENV === "production" || env.VERCEL === "1") {
+    warn("[gbxr] DEV_AUTH=1 is ignored on production and Vercel. Use Supabase JWTs (SUPABASE_JWKS_URL).");
+    return false;
+  }
+  return true;
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const opt = (k: string) => (env[k] && env[k]!.trim() !== "" ? env[k]!.trim() : undefined);
   return {
@@ -27,7 +40,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     taskModel: opt("XAI_TASK_MODEL") ?? "grok-4.20-reasoning",
     supabaseJwtSecret: opt("SUPABASE_JWT_SECRET"),
     supabaseJwksUrl: opt("SUPABASE_JWKS_URL"),
-    devAuth: env.DEV_AUTH === "1",
+    devAuth: devAuthFromEnv(env),
     instacartApiKey: opt("INSTACART_API_KEY"),
     instacartBaseUrl: opt("INSTACART_BASE_URL") ?? "https://connect.dev.instacart.tools",
     krogerClientId: opt("KROGER_CLIENT_ID"),

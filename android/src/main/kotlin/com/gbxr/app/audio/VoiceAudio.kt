@@ -26,6 +26,7 @@ private const val SAMPLE_RATE = 24_000 // PCM16 mono, the realtime API's usual r
  */
 class AndroidVoiceConnector(
     private val http: OkHttpClient,
+    private val microphone: Boolean = true,
     private val onMouth: (botId: String, level: Float) -> Unit,
 ) : VoiceConnector {
 
@@ -35,7 +36,7 @@ class AndroidVoiceConnector(
         val client = RealtimeVoiceClient(http)
         val speaker = Speaker()
         micOwner = bot.id
-        val mic = Mic { pcm -> if (micOwner == bot.id) client.sendAudio(pcm) }
+        val mic = Mic(microphone) { pcm -> if (micOwner == bot.id) client.sendAudio(pcm) }
 
         client.connect(grant.clientSecret, grant.session, object : VoiceListener by listener {
             override fun onConnected() {
@@ -87,29 +88,38 @@ class AndroidVoiceConnector(
     }
 }
 
-private class Mic(private val onChunk: (ByteArray) -> Unit) {
+private class Mic(private val enabled: Boolean, private val onChunk: (ByteArray) -> Unit) {
     @Volatile private var running = false
 
-    @SuppressLint("MissingPermission") // RECORD_AUDIO is requested in MainActivity before any session.
+    @SuppressLint("MissingPermission") // RECORD_AUDIO is requested before a session. A denial skips the mic.
     fun start() {
-        if (running) return
+        if (!enabled || running) {
+            if (!enabled) android.util.Log.w("GBXR", "Microphone permission denied; the bot can still speak")
+            return
+        }
         running = true
         thread(name = "gbxr-mic") {
-            val min = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            val rec = AudioRecord(
-                MediaRecorder.AudioSource.VOICE_COMMUNICATION, // echo cancellation for open-ear glasses
-                SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, min * 2,
-            )
-            val buf = ByteArray(SAMPLE_RATE / 10 * 2) // 100 ms
-            rec.startRecording()
+            var rec: AudioRecord? = null
             try {
+                val min = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                if (min <= 0) return@thread
+                rec = AudioRecord(
+                    MediaRecorder.AudioSource.VOICE_COMMUNICATION, // echo cancellation for open-ear glasses
+                    SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, min * 2,
+                )
+                if (rec.state != AudioRecord.STATE_INITIALIZED) return@thread
+                val buf = ByteArray(SAMPLE_RATE / 10 * 2) // 100 ms
+                rec.startRecording()
                 while (running) {
                     val n = rec.read(buf, 0, buf.size)
                     if (n > 0) onChunk(buf.copyOf(n))
                 }
+            } catch (t: Throwable) {
+                android.util.Log.w("GBXR", "Microphone unavailable: ${t.javaClass.simpleName}")
             } finally {
-                rec.stop()
-                rec.release()
+                running = false
+                runCatching { rec?.stop() }
+                runCatching { rec?.release() }
             }
         }
     }
