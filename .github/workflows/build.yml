@@ -54,9 +54,7 @@ jobs:
         with:
           packages: platforms;android-36 platform-tools build-tools;36.0.0
       - uses: gradle/actions/setup-gradle@v6
-      - name: Core engine tests
-        run: ./gradlew :core:test --console=plain
-      - name: Build the Android XR app (debug APK)
+      - name: Test and build the debug APK
         env:
           DISPATCH_BACKEND_URL: ${{ github.event.inputs.backend_url }}
           REPO_BACKEND_URL: ${{ vars.GBXR_BACKEND_URL }}
@@ -67,11 +65,20 @@ jobs:
           else
             BACKEND_URL="${REPO_BACKEND_URL}"
           fi
+          args=(:core:test :android:assembleDebug --console=plain)
           if [ -n "${BACKEND_URL}" ]; then
-            ./gradlew :android:assembleDebug --console=plain -Pgbxr.backendUrl="${BACKEND_URL}"
-          else
-            ./gradlew :android:assembleDebug --console=plain
+            args+=("-Pgbxr.backendUrl=${BACKEND_URL}")
           fi
+          # A cold runner often gets HTTP 429 from Maven Central. Retry the whole build a few times.
+          attempt=1
+          until ./gradlew "${args[@]}"; do
+            if [ "$attempt" -ge 3 ]; then
+              exit 1
+            fi
+            echo "Gradle failed on attempt ${attempt}. Waiting, then retrying."
+            attempt=$((attempt + 1))
+            sleep $((attempt * 20))
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: gbxr-debug-apk
