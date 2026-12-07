@@ -1,5 +1,6 @@
 name: Build
 
+# Push and workflow_dispatch both start this workflow.
 # GBXR_BACKEND_URL is a repository variable (Settings → Secrets and variables →
 # Actions → Variables), not a secret. The workflow_dispatch input backend_url
 # overrides it for a single run. An empty value leaves the default in
