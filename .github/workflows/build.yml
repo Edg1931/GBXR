@@ -2,8 +2,8 @@ name: Build
 
 # GBXR_BACKEND_URL is a repository variable (Settings → Secrets and variables →
 # Actions → Variables), not a secret. The workflow_dispatch input backend_url
-# overrides it for a single run. An empty value leaves the debug default
-# (http://127.0.0.1:8787, for adb reverse).
+# overrides it for a single run. An empty value leaves the default in
+# gradle.properties (https://gbxr-edg1931-4478s-projects.vercel.app).
 
 on:
   push:

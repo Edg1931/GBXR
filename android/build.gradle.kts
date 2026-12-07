@@ -1,7 +1,10 @@
 // Android XR app. CI installs an Android SDK and assembles a debug APK.
-// Pass -Pgbxr.backendUrl=https://your-server (the GitHub variable GBXR_BACKEND_URL).
-// Optional: -Pgbxr.supabaseUrl and -Pgbxr.supabaseAnonKey. A debug build can
-// also set these on the settings screen. Jetpack XR runtime is 1.0; Compose XR is still rc.
+// Public defaults live in gradle.properties (gbxr.backendUrl, gbxr.supabaseUrl,
+// gbxr.supabaseAnonKey, gbxr.supabasePublishableKey). A -P flag overrides the
+// matching default. CI passes -Pgbxr.backendUrl when the GBXR_BACKEND_URL
+// repository variable or the workflow_dispatch backend_url input is set.
+// A debug build can also set the backend URL, Supabase URL, and anon key on
+// the settings screen. Jetpack XR runtime is 1.0; Compose XR is still rc.
 plugins {
     id("com.android.application") version "8.13.2"
     kotlin("android") version "2.2.21"
@@ -26,11 +29,13 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
-        // Loopback is the adb-reverse default. CI overrides it with -Pgbxr.backendUrl.
-        // 10.0.2.2 was emulator-only and is not allowed by the debug cleartext rule.
-        buildConfigField("String", "BACKEND_URL", gradleString(gradleProp("gbxr.backendUrl").ifEmpty { "http://127.0.0.1:8787" }))
-        buildConfigField("String", "SUPABASE_URL", gradleString(gradleProp("gbxr.supabaseUrl")))
+        // Production host. gradle.properties sets the same URL; -Pgbxr.backendUrl
+        // overrides it. 10.0.2.2 was emulator-only and is not allowed by the
+        // debug cleartext rule. Loopback still works from the debug settings screen.
+        buildConfigField("String", "BACKEND_URL", gradleString(gradleProp("gbxr.backendUrl").ifEmpty { "https://gbxr-edg1931-4478s-projects.vercel.app" }))
+        buildConfigField("String", "SUPABASE_URL", gradleString(gradleProp("gbxr.supabaseUrl").ifEmpty { "https://evlvtlpsohqdpvwplzlx.supabase.co" }))
         buildConfigField("String", "SUPABASE_ANON_KEY", gradleString(gradleProp("gbxr.supabaseAnonKey")))
+        buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", gradleString(gradleProp("gbxr.supabasePublishableKey")))
     }
     buildFeatures {
         compose = true

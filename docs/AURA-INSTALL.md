@@ -49,7 +49,7 @@ Android XR can sideload an APK from the Engine Hub when adb does not see the puc
 
 ## Point the app at a backend
 
-The debug APK from CI uses the GitHub repository variable `GBXR_BACKEND_URL` when that variable is set. On a debug build you can change it on the settings screen (it is on the sign-in screen and at the bottom of the crew list).
+The debug APK defaults to `https://gbxr-edg1931-4478s-projects.vercel.app`, with the Supabase project URL and public client keys already filled in. The GitHub repository variable `GBXR_BACKEND_URL`, when set, replaces the backend URL for a CI build. A manual workflow run can override that with the `backend_url` input. On a debug build you can change the backend URL, Supabase URL, and anon key on the settings screen (it is on the sign-in screen and at the bottom of the crew list).
 
 The URL has to be `https://…`, except for the local test below. The debug app allows cleartext only to `localhost` and `127.0.0.1`.
 
@@ -80,10 +80,7 @@ Then tap **Continue as local dev user**. The app sends `Bearer dev:<id>`. No acc
 
 ### Supabase email and password
 
-For a real account, leave the dev user id blank and fill in:
-
-- Supabase URL, `https://<project-ref>.supabase.co`
-- Supabase anon key (the public client key from the Supabase API settings)
+For a real account, leave the dev user id blank. The build already has the Supabase project URL and the public client key, so there is nothing to type. Change them on the debug settings screen only to point at a different project.
 
 Tap **Create account** or **Sign in**. The password is sent only to that Supabase project. The app does not log it. The backend checks the session JWT with `SUPABASE_JWKS_URL`.
 
@@ -99,9 +96,9 @@ The panel uses a light background and dark text. On these optics, black is trans
 
 ## What you still have to set
 
-Named settings only. Values stay in the dashboards, not in git.
+Named settings only. The public client URL and keys are in the Android build. Server secrets stay in the dashboards.
 
-- GitHub repository variable `GBXR_BACKEND_URL` (the HTTPS URL baked into the CI debug APK).
+- GitHub repository variable `GBXR_BACKEND_URL` (optional). When set, it replaces the baked-in backend URL for the CI debug APK.
 - Vercel **Deployment Protection** (SSO). It is on, and it blocks the app from calling the API. This repo does not change that setting.
-- Supabase **Authentication → Providers → Email**, whether confirmation is required, the project URL, and the anon key.
+- Supabase **Authentication → Providers → Email**, and whether confirmation is required.
 - Backend environment `SUPABASE_JWKS_URL`. Do not set `DEV_AUTH` on the Vercel project.

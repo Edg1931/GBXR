@@ -102,11 +102,14 @@ and passes it as `-Pgbxr.backendUrl`. A manual run can override that with the
 ./gradlew :android:assembleDebug -Pgbxr.backendUrl=https://your-server
 ```
 
-Optional build properties: `-Pgbxr.supabaseUrl` and `-Pgbxr.supabaseAnonKey`.
-A debug build can also set the backend URL, the Supabase project, and the panel
-size on the settings screen. The debug APK allows cleartext only to
-`localhost` and `127.0.0.1`, for `adb reverse`. The default when no URL is
-passed is `http://127.0.0.1:8787`.
+`gradle.properties` bakes in the backend URL, the Supabase project URL, and both
+public client keys (`gbxr.supabaseAnonKey` and `gbxr.supabasePublishableKey`).
+`-Pgbxr.backendUrl`, `-Pgbxr.supabaseUrl`, `-Pgbxr.supabaseAnonKey`, and
+`-Pgbxr.supabasePublishableKey` override those defaults. A debug build can also
+set the backend URL, the Supabase project, and the anon key on the settings
+screen. The debug APK allows cleartext only to `localhost` and `127.0.0.1`,
+for `adb reverse`. When no URL is passed, the backend is
+`https://gbxr-edg1931-4478s-projects.vercel.app`.
 
 `android/src/main/kotlin/com/gbxr/app/xr/XrStage.kt` is the file that uses the
 Jetpack XR session APIs. `XrPanel.kt` draws the floating panel. Avatars
@@ -164,7 +167,7 @@ in with email and password instead. See [docs/AURA-INSTALL.md](docs/AURA-INSTALL
 - [x] Email and password sign-in in the app. The backend verifies the JWT with `SUPABASE_JWKS_URL`.
 - [ ] Point a production deploy at `DATABASE_URL` (the Postgres store is already in the repo; without it the server uses memory)
 - [ ] First run on Project Aura hardware. Panel size (700×800dp) and the light, high-contrast theme are in the app; they are not checked on glasses yet
-- [ ] Set the `GBXR_BACKEND_URL` repository variable to the HTTPS backend. Vercel Deployment Protection (SSO) is on and blocks the app until that setting is changed
+- [ ] Vercel Deployment Protection (SSO) is on and blocks the app until that setting is changed. The debug APK already defaults to the Vercel host; `GBXR_BACKEND_URL` or the workflow `backend_url` input replaces it when set
 - [ ] Move phone reminders to AlarmManager/WorkManager so they survive the app being closed
 - [ ] Caregiver web dashboard (summary + alerts endpoints are ready)
 - [ ] Push notifications for urgent caregiver alerts (FCM)
@@ -184,5 +187,5 @@ in with email and password instead. See [docs/AURA-INSTALL.md](docs/AURA-INSTALL
 3. **Schedules**: Vercel's free plan runs crons once a day, which is fine for price checks. For
    missed-dose alerts every 10 minutes, schedule `GET /v1/jobs/missed-doses` with header
    `Authorization: Bearer <CRON_SECRET>` from Supabase (pg_cron + pg_net) or any scheduler.
-4. Set the GitHub repository variable `GBXR_BACKEND_URL` to `https://<your-vercel-domain>` so CI bakes it into the debug APK. A debug build can override it on the settings screen.
+4. The debug APK defaults to `https://gbxr-edg1931-4478s-projects.vercel.app`. Set the GitHub repository variable `GBXR_BACKEND_URL`, or the workflow `backend_url` input, to bake a different URL. A debug build can override it on the settings screen.
 5. **Vercel Deployment Protection (SSO) is on.** The glasses call the API directly and cannot sign in to Vercel, so a protected deployment will reject them. That setting is left as it is here; turn it off, or add a bypass, in the Vercel project if the app should reach this host.

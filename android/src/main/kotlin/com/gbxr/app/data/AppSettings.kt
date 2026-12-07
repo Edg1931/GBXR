@@ -26,7 +26,14 @@ class AppSettings(context: Context) {
 
     fun supabaseUrl(): String = debugString("supabase_url") ?: BuildConfig.SUPABASE_URL
 
-    fun supabaseAnonKey(): String = debugString("supabase_anon_key") ?: BuildConfig.SUPABASE_ANON_KEY
+    fun supabaseAnonKey(): String {
+        // A saved debug value wins. Otherwise the legacy anon key, then the
+        // publishable client key. Both are public and baked in at build time.
+        debugString("supabase_anon_key")?.let { return it }
+        val legacy = BuildConfig.SUPABASE_ANON_KEY.trim()
+        if (legacy.isNotEmpty()) return legacy
+        return BuildConfig.SUPABASE_PUBLISHABLE_KEY.trim()
+    }
 
     /** Local `dev:<id>` user. Debug builds only. Release always returns blank. */
     fun devUserId(): String {
