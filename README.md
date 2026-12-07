@@ -68,11 +68,12 @@ ready-to-paste prompts for making their 3D avatars, from a phone or a PC.
 | Path | What | Status |
 |---|---|---|
 | `bots/` | Bot profiles (personality, voice, instructions, tools, placement) | Shared by app and backend |
-| `core/` | Pure-Kotlin engine: placement triggers, state machine, speak policy, medication schedule, realtime voice client, backend client, `BotDirector` | **Built and tested here** (20 tests) |
-| `backend/` | TypeScript/Fastify: voice sessions, camera checks, tools (incl. Chief's team delegation), caregiver sharing, jobs | **Built and tested here** (19 tests) |
+| `core/` | Pure-Kotlin engine: placement triggers, state machine, speak policy, medication schedule, realtime voice client, backend client, `BotDirector`, permission and camera fallbacks | **Built and tested here** (28 tests) |
+| `backend/` | TypeScript/Fastify: voice sessions, camera checks, tools (incl. Chief's team delegation), caregiver sharing, jobs, JWT verification | **Built and tested here** (19 API tests, store contract, JWT checks) |
 | `docs/CHARACTERS.md` | Each bot's look and its 3D-avatar prompt | Generated from the bot profiles |
 | `supabase/migrations/` | Postgres schema with row-level security for multi-user and caregiver scopes | **Checked on Postgres 16** |
-| `android/` | Android XR + phone app: audio, CameraX, XR stage (Jetpack XR 1.0), 2D companion UI | **Builds in CI** into a debug APK; not yet tried on a device |
+| `android/` | Android XR + phone app: audio, CameraX, XR stage (Jetpack XR 1.0), 2D companion UI, Supabase email sign-in | **Builds in CI** into a debug APK. Install steps for Project Aura are in [docs/AURA-INSTALL.md](docs/AURA-INSTALL.md). Not yet tried on glasses. |
+| `docs/AURA-INSTALL.md` | How to sideload the debug APK onto the Aura compute puck | Written; the device steps are not yet checked on hardware |
 
 ## Running it
 
@@ -92,18 +93,48 @@ gradle :core:test
 
 ### Android app
 Every push builds a debug APK on GitHub Actions (workflow **Build**, artifact
-`gbxr-debug-apk`). To build it yourself, open the repo in Android Studio (the
-`:android` module is included once an Android SDK is configured). Pass
-`-Pgbxr.backendUrl=https://your-server` to point the app at a deployed backend.
-`android/src/main/kotlin/com/gbxr/app/xr/XrStage.kt` is the only file that uses
-the Jetpack XR APIs. Avatars (`.glb`) go in `android/src/main/assets/avatars/`;
-bots without one still work by voice and from the panel.
+`gbxr-debug-apk`). The workflow reads the repository variable `GBXR_BACKEND_URL`
+and passes it as `-Pgbxr.backendUrl`. A manual run can override that with the
+`backend_url` input. To build it yourself, open the repo in Android Studio (the
+`:android` module is included once an Android SDK is configured).
+
+```bash
+./gradlew :android:assembleDebug -Pgbxr.backendUrl=https://your-server
+```
+
+Optional build properties: `-Pgbxr.supabaseUrl` and `-Pgbxr.supabaseAnonKey`.
+A debug build can also set the backend URL, the Supabase project, and the panel
+size on the settings screen. The debug APK allows cleartext only to
+`localhost` and `127.0.0.1`, for `adb reverse`. The default when no URL is
+passed is `http://127.0.0.1:8787`.
+
+`android/src/main/kotlin/com/gbxr/app/xr/XrStage.kt` is the file that uses the
+Jetpack XR session APIs. `XrPanel.kt` draws the floating panel. Avatars
+(`.glb`) go in `android/src/main/assets/avatars/`; bots without one still work
+by voice and from the panel. Dark outfits look faint on Aura's see-through
+optics, because the display only adds light.
+
+### Local backend on the glasses
+On the computer, in `backend/.env`, set `DEV_AUTH=1` and leave `NODE_ENV` unset.
+Do not set `DEV_AUTH` on Vercel: the server ignores it when `VERCEL=1` or
+`NODE_ENV=production`.
+
+```bash
+cd backend && npm run dev          # http://127.0.0.1:8787
+adb reverse tcp:8787 tcp:8787
+```
+
+In the app's debug settings, set the backend URL to `http://127.0.0.1:8787`
+and a dev user id (the app sends `dev:<id>`). Leave the dev user blank to sign
+in with email and password instead. See [docs/AURA-INSTALL.md](docs/AURA-INSTALL.md).
 
 ## Accounts: you and everyone else
 
-- **Sign-in**: Supabase Auth (Google sign-in). The backend verifies the
-  session JWT and keys all data by user id. Row-level security enforces the
-  same rules in the database.
+- **Sign-in**: Supabase Auth, email and password, in the app (GoTrue REST).
+  The backend verifies the session JWT with `SUPABASE_JWKS_URL` (or
+  `SUPABASE_JWT_SECRET` on older projects) and keys all data by user id.
+  Row-level security enforces the same rules in the database. `DEV_AUTH=1`
+  is local only and is ignored on Vercel and when `NODE_ENV=production`.
 - **Paying for Grok**: the server holds one xAI key and mints short-lived
   voice tokens. Options for other users, in order of simplicity: meter usage
   and charge a subscription; let users bring their own xAI key (stored
@@ -130,9 +161,10 @@ bots without one still work by voice and from the panel.
 
 ## Next steps
 
-- [ ] Supabase-backed `Store` (replace `MemoryStore`) and supabase-kt sign-in in the app
-- [ ] First run on Galaxy XR and Project Aura; tune panel size for glasses
-- [ ] Host the backend over HTTPS and point the app at it
+- [x] Email and password sign-in in the app. The backend verifies the JWT with `SUPABASE_JWKS_URL`.
+- [ ] Point a production deploy at `DATABASE_URL` (the Postgres store is already in the repo; without it the server uses memory)
+- [ ] First run on Project Aura hardware. Panel size (700×800dp) and the light, high-contrast theme are in the app; they are not checked on glasses yet
+- [ ] Set the `GBXR_BACKEND_URL` repository variable to the HTTPS backend. Vercel Deployment Protection (SSO) is on and blocks the app until that setting is changed
 - [ ] Move phone reminders to AlarmManager/WorkManager so they survive the app being closed
 - [ ] Caregiver web dashboard (summary + alerts endpoints are ready)
 - [ ] Push notifications for urgent caregiver alerts (FCM)
@@ -142,8 +174,7 @@ bots without one still work by voice and from the panel.
 
 ## Deploying the backend (Supabase + Vercel)
 
-1. **Supabase project**: apply `supabase/migrations/20261124000000_init.sql`. Turn on Google sign-in
-   under Authentication → Providers.
+1. **Supabase project**: apply `supabase/migrations/20261124000000_init.sql`. Under Authentication → Providers, turn on Email. The app signs in with email and password. Decide whether new accounts must confirm the email before they get a session.
 2. **Vercel project** from this repo with **Root Directory = `backend`** (it uses `backend/vercel.json`
    and `backend/api/index.ts`). Environment variables:
    - `XAI_API_KEY`: your xAI key (Vercel dashboard only, never in chat or git)
@@ -153,4 +184,5 @@ bots without one still work by voice and from the panel.
 3. **Schedules**: Vercel's free plan runs crons once a day, which is fine for price checks. For
    missed-dose alerts every 10 minutes, schedule `GET /v1/jobs/missed-doses` with header
    `Authorization: Bearer <CRON_SECRET>` from Supabase (pg_cron + pg_net) or any scheduler.
-4. Build the app with `-Pgbxr.backendUrl=https://<your-vercel-domain>`.
+4. Set the GitHub repository variable `GBXR_BACKEND_URL` to `https://<your-vercel-domain>` so CI bakes it into the debug APK. A debug build can override it on the settings screen.
+5. **Vercel Deployment Protection (SSO) is on.** The glasses call the API directly and cannot sign in to Vercel, so a protected deployment will reject them. That setting is left as it is here; turn it off, or add a bypass, in the Vercel project if the app should reach this host.

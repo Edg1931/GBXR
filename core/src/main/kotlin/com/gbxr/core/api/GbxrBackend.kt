@@ -52,10 +52,14 @@ interface BotBackend {
  * [authToken] returns the signed-in user's session JWT (Supabase/Firebase).
  */
 class GbxrBackend(
-    private val baseUrl: String,
+    private val baseUrlProvider: () -> String,
     private val http: OkHttpClient,
     private val authToken: () -> String,
 ) : BotBackend {
+    /** Fixed base URL. A debug build can pass a provider that reads the settings screen. */
+    constructor(baseUrl: String, http: OkHttpClient, authToken: () -> String) : this({ baseUrl }, http, authToken)
+
+    private val baseUrl: String get() = baseUrlProvider().trimEnd('/')
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val jsonType = "application/json".toMediaType()
 
@@ -91,7 +95,7 @@ class GbxrBackend(
 
     private fun get(path: String): String {
         val request = Request.Builder()
-            .url(baseUrl.trimEnd('/') + path)
+            .url(baseUrl + path)
             .header("Authorization", "Bearer ${authToken()}")
             .build()
         http.newCall(request).execute().use { resp ->
@@ -103,7 +107,7 @@ class GbxrBackend(
 
     private fun post(path: String, body: JsonObject): String {
         val request = Request.Builder()
-            .url(baseUrl.trimEnd('/') + path)
+            .url(baseUrl + path)
             .header("Authorization", "Bearer ${authToken()}")
             .post(body.toString().toRequestBody(jsonType))
             .build()
