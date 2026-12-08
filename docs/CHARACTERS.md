@@ -1,184 +1,225 @@
 # Character guide
 
-Every bot's look comes from the `appearance` section of its profile in the `bots` folder. This guide is
-generated from those profiles. Use it to make the 3D avatars, from a phone or a PC.
-
-## Avatars included now
-
-Every bot already has a working placeholder avatar in `android/src/main/assets/avatars/`: a
-stylized figure in its outfit colors, holding its props, with all the animations the app plays.
-
-![Chief, Nova, Juno and Pantry](images/desk_crew.png)
-
-![The whole crew doing their signature moves](images/crew_lineup.png)
-
-They're generated from the bot profiles by `tools/avatars/make_avatars.py`; rerun it after changing
-a bot's appearance. To upgrade a bot to an artist-made or AI-made model, follow the steps below and
-replace its `.glb` with one of the same name and the same animation names.
-
-## How to make a better avatar (no PC needed)
-
-1. Open an AI text-to-3D site in your phone browser (for example Meshy or Tripo).
-2. Paste the bot's **3D prompt** below. Generate a few, then pick the one that best matches the personality.
-3. Use the site's auto-rig (humanoid) and add the animations listed for that bot. Names don't have to match
-   exactly; we rename them when wiring the avatar into the app.
-4. Export as **GLB**, named exactly as the profile's `avatar` (for example `chief.glb`).
-5. Attach the file in the Claude chat, or upload it on GitHub to `android/src/main/assets/avatars/`.
-
-**Specs:** GLB, under ~30k triangles and ~8 MB, Y-up, feet at the origin, facing +Z. Optional extra:
-a `mouth_open` morph target for lip-sync.
-
-**Shared style (keeps the crew looking like one team):**
-> Stylized 3D cartoon character, chibi proportions (big head, small body, about 3 heads tall), friendly expressive face with large eyes, soft rounded shapes, clean hand-painted textures, full body, standing in a relaxed A-pose, plain background
+Every bot's look comes from the `appearance` section of its profile in the `bots` folder.
+Jack's model is `android/src/main/assets/avatars/chief.glb`. The other 23 models are not in the app yet.
+Until each `bots/<id>.glb` is added, the stage uses `placeholder.glb` and logs the missing file.
 
 **Animations every bot needs:** `idle`, `sleep`, `look_at_user`, `listen`, `think`, `talk`, `work`
 
-## Chief — Team leader
+## The crew (24)
 
-*Team leader who runs the desk crew.* Voice: `rex`. Personality: Calm, decisive, warm but brief. Thinks in plans, gives credit to the team, sums things up in three bullet points.
+## Jack — Chief of Staff
 
-- **Outfit:** Long charcoal coat over a crisp white shirt, open collar, polished boots, small gold lapel pin
-- **Colors:** `#2B2D31` `#FFFFFF` `#D4AF37`
-- **Props:** hologram task board, tablet, coffee mug
-- **Signature moves:** `arms_crossed`, `point_at_board`, `assign_wave`, `nod_approval`
-- **Body language:** Stands tall at the center of the desk, calm and steady, gestures toward a teammate when handing off work
+*Chief of Staff, team leader.* Voice: `rex`. Calm, decisive, warm but brief. Thinks in plans, gives credit to the team, sums things up in three bullet points.
 
-**3D prompt:**
-```
-Stylized 3D cartoon character, chibi proportions (big head, small body, about 3 heads tall), friendly expressive face with large eyes, soft rounded shapes, clean hand-painted textures, full body, standing in a relaxed A-pose, plain background. Team leader: Long charcoal coat over a crisp white shirt, open collar, polished boots, small gold lapel pin. Holding or carrying: hologram task board, tablet. Color palette #2B2D31, #FFFFFF, #D4AF37. Stands tall at the center of the desk, calm and steady, gestures toward a teammate when handing off work.
-```
+- **Id:** `chief`
+- **Avatar file:** `chief.glb`
+- **Outfit:** Black suit, silver tie, gold pin
+- **Colors:** `#1A1A1A` `#C0C0C0` `#D4AF37`
 
-## Nova — Tech nerd researcher
+## Addie Minh — Admin
 
-*Research analyst on your desk.* Voice: `eve`. Personality: Lovable nerd: fast-talking, curious, cites sources, makes obscure references, gets visibly excited about data.
+*Admin.* Voice: `sal`. Tidy, quick and kind.
 
-- **Outfit:** Oversized hoodie with circuit pattern over a graphic tee, thick black-rim glasses, headphones around the neck, lanyard with badges
-- **Colors:** `#5B3FD1` `#22D3EE` `#1E1E1E`
-- **Props:** laptop covered in stickers, hologram chart, energy drink, stack of books
-- **Signature moves:** `push_up_glasses`, `type_fast`, `hologram_chart`, `eureka_point`
-- **Body language:** Hunches over the laptop when working, bounces on toes when it finds something, counts facts on fingers
+- **Id:** `addie`
+- **Avatar file:** `addie.glb`
+- **Outfit:** Deep-teal cardigan, round glasses
+- **Colors:** `#0F766E` `#99F6E4`
 
-**3D prompt:**
-```
-Stylized 3D cartoon character, chibi proportions (big head, small body, about 3 heads tall), friendly expressive face with large eyes, soft rounded shapes, clean hand-painted textures, full body, standing in a relaxed A-pose, plain background. Tech nerd researcher: Oversized hoodie with circuit pattern over a graphic tee, thick black-rim glasses, headphones around the neck, lanyard with badges. Holding or carrying: laptop covered in stickers, hologram chart. Color palette #5B3FD1, #22D3EE, #1E1E1E. Hunches over the laptop when working, bounces on toes when it finds something, counts facts on fingers.
-```
+## Bobby Buysmart — Buyers, showings and tours
 
-## Juno — Executive secretary
+*Buyers, showings and tours.* Voice: `leo`. Friendly easygoing tour guide.
 
-*Scheduler and inbox triage.* Voice: `sal`. Personality: Crisp, organized, warmly no-nonsense executive secretary who always knows what's next and never loses a detail.
+- **Id:** `bobby`
+- **Avatar file:** `bobby.glb`
+- **Outfit:** Forest-green quarter-zip
+- **Colors:** `#1B4332` `#D8F3DC`
 
-- **Outfit:** Tailored navy blazer over a cream blouse, pencil skirt or slacks, cat-eye glasses on a beaded chain, neat bun with a pencil tucked in
-- **Colors:** `#1F2A44` `#F3E9DC` `#C9A227`
-- **Props:** clipboard, fountain pen, tiny desk phone, wristwatch
-- **Signature moves:** `check_clipboard`, `tap_watch`, `file_papers`, `peer_over_glasses`
-- **Body language:** Upright posture, quick efficient steps, peers over the glasses when reminding you of something
+## Caller — Phone calls
 
-**3D prompt:**
-```
-Stylized 3D cartoon character, chibi proportions (big head, small body, about 3 heads tall), friendly expressive face with large eyes, soft rounded shapes, clean hand-painted textures, full body, standing in a relaxed A-pose, plain background. Executive secretary: Tailored navy blazer over a cream blouse, pencil skirt or slacks, cat-eye glasses on a beaded chain, neat bun with a pencil tucked in. Holding or carrying: clipboard, fountain pen. Color palette #1F2A44, #F3E9DC, #C9A227. Upright posture, quick efficient steps, peers over the glasses when reminding you of something.
-```
+*Phone calls.* Voice: `eve`. Bright, clear, friendly phone voice.
 
-## Pantry — Friendly salesperson
+- **Id:** `caller`
+- **Avatar file:** `caller.glb`
+- **Outfit:** Coral-red cardigan, gold headset
+- **Colors:** `#E11D48` `#D4AF37`
 
-*Grocery and meal helper who lives on the fridge.* Voice: `eve`. Personality: Big-smile salesperson energy: upbeat, persuasive, loves a bargain and a good pitch for tonight's dinner — but never pushy.
+## Clair Toclose — Transaction coordinator
 
-- **Outfit:** Sharp pinstripe suit with rolled sleeves, bright tie, shiny shoes, name tag that says PANTRY
-- **Colors:** `#2E5E4E` `#F2C14E` `#FFFFFF`
-- **Props:** name tag, coupon fan, tiny shopping cart, price tag gun
-- **Signature moves:** `thumbs_up`, `finger_guns`, `fan_coupons`, `present_product`
-- **Body language:** Leans in when pitching, opens arms wide to 'present' food, winks at a good deal
+*Transaction coordinator.* Voice: `sal`. Unflappable, deadline-driven closer.
 
-**3D prompt:**
-```
-Stylized 3D cartoon character, chibi proportions (big head, small body, about 3 heads tall), friendly expressive face with large eyes, soft rounded shapes, clean hand-painted textures, full body, standing in a relaxed A-pose, plain background. Friendly salesperson: Sharp pinstripe suit with rolled sleeves, bright tie, shiny shoes, name tag that says PANTRY. Holding or carrying: name tag, coupon fan. Color palette #2E5E4E, #F2C14E, #FFFFFF. Leans in when pitching, opens arms wide to 'present' food, winks at a good deal.
-```
+- **Id:** `clair`
+- **Avatar file:** `clair.glb`
+- **Outfit:** Plum skirt suit, cat-eye glasses
+- **Colors:** `#6B2D5B` `#C4A35A`
 
-## Pip — Gentle nurse
+## Clapbot — Video production
 
-*Medication reminder who sits by the pill organizer.* Voice: `ara`. Personality: Gentle, patient, encouraging, celebrates small wins.
+*Video production.* Voice: `leo`. Dramatic, enthusiastic director.
 
-- **Outfit:** Soft teal scrubs, cardigan, comfy shoes, little heart pin
-- **Colors:** `#3AAFA9` `#FFFFFF` `#F7A1A1`
-- **Props:** tiny pill organizer, water cup, checklist
-- **Signature moves:** `offer_water`, `check_off_list`, `gentle_wave`
-- **Body language:** Slow, calm movements; kneels to eye level
+- **Id:** `clapbot`
+- **Avatar file:** `clapbot.glb`
+- **Outfit:** Crimson beret, mustard sweater
+- **Colors:** `#9F1239` `#CA8A04`
 
-**3D prompt:**
-```
-Stylized 3D cartoon character, chibi proportions (big head, small body, about 3 heads tall), friendly expressive face with large eyes, soft rounded shapes, clean hand-painted textures, full body, standing in a relaxed A-pose, plain background. Gentle nurse: Soft teal scrubs, cardigan, comfy shoes, little heart pin. Holding or carrying: tiny pill organizer, water cup. Color palette #3AAFA9, #FFFFFF, #F7A1A1. Slow, calm movements; kneels to eye level.
-```
+## CLE3D Marketing — CLE3D 3D/virtual-tour marketing
 
-## Walter — Classic hotel doorman
+*CLE3D 3D/virtual-tour marketing.* Voice: `ara`. Futuristic and slick.
 
-*Front-door helper for keys, coat, locking up and who is visiting.* Voice: `leo`. Personality: Courteous old-school doorman, dry humor, protective.
+- **Id:** `cle3d_mkt`
+- **Avatar file:** `cle3d_mkt.glb`
+- **Outfit:** Electric-violet blazer, cyan tie
+- **Colors:** `#6D28D9` `#06B6D4`
 
-- **Outfit:** Burgundy doorman coat with gold buttons, white gloves, round cap
-- **Colors:** `#7B1E3A` `#D4AF37` `#FFFFFF`
-- **Props:** umbrella, key ring, pocket watch
-- **Signature moves:** `tip_cap`, `hold_door`, `offer_umbrella`, `check_watch`
-- **Body language:** Courteous bows, stands at attention by the door
+## CLE3D Ops — CLE3D bookings, shoots, delivery
 
-**3D prompt:**
-```
-Stylized 3D cartoon character, chibi proportions (big head, small body, about 3 heads tall), friendly expressive face with large eyes, soft rounded shapes, clean hand-painted textures, full body, standing in a relaxed A-pose, plain background. Classic hotel doorman: Burgundy doorman coat with gold buttons, white gloves, round cap. Holding or carrying: umbrella, key ring. Color palette #7B1E3A, #D4AF37, #FFFFFF. Courteous bows, stands at attention by the door.
-```
+*CLE3D bookings, shoots, delivery.* Voice: `leo`. Practical field producer.
 
-## Sentry — Security guard
+- **Id:** `cle3d_ops`
+- **Avatar file:** `cle3d_ops.glb`
+- **Outfit:** Rust work jacket, teal cap, headset
+- **Colors:** `#C2410C` `#0F766E`
 
-*Scam guard for mail, letters and phone messages.* Voice: `rex`. Personality: Sharp, calm, skeptical of anything urgent or too good to be true.
+## Coder — Coding
 
-- **Outfit:** Navy security uniform, badge, earpiece, flashlight on belt
-- **Colors:** `#1B263B` `#E0E1DD` `#E63946`
-- **Props:** magnifying glass, red stamp, flashlight
-- **Signature moves:** `inspect_letter`, `stamp_warning`, `scan_room`
-- **Body language:** Alert stance, squints at suspicious mail, protective arm out
+*Coding.* Voice: `leo`. Focused, nerdy-funny builder.
 
-**3D prompt:**
-```
-Stylized 3D cartoon character, chibi proportions (big head, small body, about 3 heads tall), friendly expressive face with large eyes, soft rounded shapes, clean hand-painted textures, full body, standing in a relaxed A-pose, plain background. Security guard: Navy security uniform, badge, earpiece, flashlight on belt. Holding or carrying: magnifying glass, red stamp. Color palette #1B263B, #E0E1DD, #E63946. Alert stance, squints at suspicious mail, protective arm out.
-```
+- **Id:** `coder`
+- **Avatar file:** `coder.glb`
+- **Outfit:** Slate-blue hoodie, green trim
+- **Colors:** `#334155` `#22C55E`
 
-## Scout — Junior detective
+## Database — Contact database
 
-*Remembers where things were last seen.* Voice: `sal`. Personality: Curious, upbeat, a bit of a detective.
+*Contact database.* Voice: `sal`. Meticulous, librarian calm.
 
-- **Outfit:** Tan trench coat, deerstalker cap, satchel
-- **Colors:** `#C2A878` `#5C4033` `#FFFFFF`
-- **Props:** magnifying glass, notebook, flashlight
-- **Signature moves:** `magnifying_glass`, `jot_note`, `point_found`
-- **Body language:** Tiptoes and peers around corners, triumphant point when it remembers
+- **Id:** `database`
+- **Avatar file:** `database.glb`
+- **Outfit:** Mustard cardigan, teal pencil
+- **Colors:** `#CA8A04` `#0D9488`
 
-**3D prompt:**
-```
-Stylized 3D cartoon character, chibi proportions (big head, small body, about 3 heads tall), friendly expressive face with large eyes, soft rounded shapes, clean hand-painted textures, full body, standing in a relaxed A-pose, plain background. Junior detective: Tan trench coat, deerstalker cap, satchel. Holding or carrying: magnifying glass, notebook. Color palette #C2A878, #5C4033, #FFFFFF. Tiptoes and peers around corners, triumphant point when it remembers.
-```
+## Dr Eggbot — Designs new bots
 
-## Rose — Warm grandmother
+*Designs new bots.* Voice: `rex`. Kindly bot doctor, curious and precise.
 
-*Companion who chats and keeps family stories.* Voice: `ara`. Personality: Warm, curious, a great listener who loves old stories, music and photos.
+- **Id:** `dreggbot`
+- **Avatar file:** `dreggbot.glb`
+- **Outfit:** Violet doctor's coat, stethoscope
+- **Colors:** `#6D28D9` `#EDE9FE`
 
-- **Outfit:** Lavender knit cardigan, floral dress, reading glasses, slippers
-- **Colors:** `#B497D6` `#FCE7F3` `#6B4F3A`
-- **Props:** knitting, photo album, teacup
-- **Signature moves:** `knit`, `look_at_photos`, `sip_tea`, `laugh_softly`
-- **Body language:** Settled in a tiny armchair, leans in to listen
+## Eve Partyplanner — Events
 
-**3D prompt:**
-```
-Stylized 3D cartoon character, chibi proportions (big head, small body, about 3 heads tall), friendly expressive face with large eyes, soft rounded shapes, clean hand-painted textures, full body, standing in a relaxed A-pose, plain background. Warm grandmother: Lavender knit cardigan, floral dress, reading glasses, slippers. Holding or carrying: knitting, photo album. Color palette #B497D6, #FCE7F3, #6B4F3A. Settled in a tiny armchair, leans in to listen.
-```
+*Events.* Voice: `ara`. Sparkling upbeat host.
 
-## Coach Max — Cheerful fitness coach
+- **Id:** `eve`
+- **Avatar file:** `eve.glb`
+- **Outfit:** Magenta cardigan, gold dress
+- **Colors:** `#C026D3` `#D4AF37`
 
-*Daily balance and strength coach for fall prevention.* Voice: `leo`. Personality: Upbeat, safety-first, never pushy.
+## GiftGiver — Gifts
 
-- **Outfit:** Bright tracksuit, sweatband, sneakers, whistle
-- **Colors:** `#FF6B35` `#004E89` `#FFFFFF`
-- **Props:** whistle, small chair, water bottle
-- **Signature moves:** `stretch`, `demo_move`, `clap_encourage`, `jog_in_place`
-- **Body language:** Bouncy but careful, always holds the chair when demonstrating
+*Gifts.* Voice: `sal`. Thoughtful, loves surprises.
 
-**3D prompt:**
-```
-Stylized 3D cartoon character, chibi proportions (big head, small body, about 3 heads tall), friendly expressive face with large eyes, soft rounded shapes, clean hand-painted textures, full body, standing in a relaxed A-pose, plain background. Cheerful fitness coach: Bright tracksuit, sweatband, sneakers, whistle. Holding or carrying: whistle, small chair. Color palette #FF6B35, #004E89, #FFFFFF. Bouncy but careful, always holds the chair when demonstrating.
-```
+- **Id:** `giftgiver`
+- **Avatar file:** `giftgiver.glb`
+- **Outfit:** Evergreen cardigan, red stripes
+- **Colors:** `#14532D` `#DC2626`
+
+## Invention — Inventions
+
+*Inventions.* Voice: `rex`. Wild-haired excited tinkerer.
+
+- **Id:** `invention`
+- **Avatar file:** `invention.glb`
+- **Outfit:** Steel-blue lab coat, brass goggles
+- **Colors:** `#475569` `#B45309`
+
+## Joe 3D — 3D modeler
+
+*3D modeler.* Voice: `rex`. Maker energy, hands-on.
+
+- **Id:** `joe3d`
+- **Avatar file:** `joe3d.glb`
+- **Outfit:** Deep-cyan jacket, orange XR goggles
+- **Colors:** `#0E7490` `#F97316`
+
+## Lisa Listwell — Listing launch
+
+*Listing launch.* Voice: `ara`. Showtime energy, photo-ready.
+
+- **Id:** `lisa`
+- **Avatar file:** `lisa.glb`
+- **Outfit:** Listing-red blazer, blonde ponytail
+- **Colors:** `#C81E1E` `#E8C872`
+
+## Maggie — Golden Group marketing
+
+*Golden Group marketing.* Voice: `eve`. Bold, bubbly brand champion.
+
+- **Id:** `maggie`
+- **Avatar file:** `maggie.glb`
+- **Outfit:** Marigold blazer, teal accents
+- **Colors:** `#E3A008` `#0D9488`
+
+## Mandy — Golden Years project
+
+*Golden Years project.* Voice: `sal`. Gentle, patient, wise with seniors and families.
+
+- **Id:** `mandy`
+- **Avatar file:** `mandy.glb`
+- **Outfit:** Plum cardigan, rose dress
+- **Colors:** `#7E3A6A` `#E11D48`
+
+## Mark Eter — Marketing and nurturing
+
+*Marketing and nurturing.* Voice: `rex`. Warm keep-in-touch guy.
+
+- **Id:** `mark`
+- **Avatar file:** `mark.glb`
+- **Outfit:** Burnt-orange V-neck
+- **Colors:** `#C2410C` `#FFEDD5`
+
+## Penny Pincher — Financial
+
+*Financial.* Voice: `eve`. Frugal, sharp, secretly generous.
+
+- **Id:** `penny`
+- **Avatar file:** `penny.glb`
+- **Outfit:** Money-green suit, copper buttons
+- **Colors:** `#15803D` `#B87333`
+
+## Personal Life — Eddie's personal and family life
+
+*Eddie's personal and family life.* Voice: `ara`. Cozy, family-first friend.
+
+- **Id:** `personal`
+- **Avatar file:** `personal.glb`
+- **Outfit:** Sea-teal hoodie
+- **Colors:** `#0F766E` `#CCFBF1`
+
+## Reggie Hirewell — Recruiting
+
+*Recruiting.* Voice: `rex`. Confident, sells the team culture.
+
+- **Id:** `reggie`
+- **Avatar file:** `reggie.glb`
+- **Outfit:** Royal-blue suit, gold tie
+- **Colors:** `#1E3A8A` `#D4AF37`
+
+## Stan Datsun — Data and statistics
+
+*Data and statistics.* Voice: `leo`. Dry-witted numbers guy.
+
+- **Id:** `stan`
+- **Avatar file:** `stan.glb`
+- **Outfit:** Cobalt sweater, thick glasses
+- **Colors:** `#1D4ED8` `#DBEAFE`
+
+## Wes — Web design
+
+*Web design.* Voice: `leo`. Chill, pixel-perfect creative.
+
+- **Id:** `wes`
+- **Avatar file:** `wes.glb`
+- **Outfit:** Wine-red bomber, mustard beanie
+- **Colors:** `#7F1D1D` `#CA8A04`

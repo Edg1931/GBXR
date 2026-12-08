@@ -11,6 +11,8 @@ import com.gbxr.core.director.BotDirector
 import com.gbxr.core.director.VoiceLink
 import com.gbxr.core.model.BotProfile
 import com.gbxr.core.model.PerceptionKind
+import com.gbxr.core.model.Placement
+import com.gbxr.core.model.TriggerSpec
 import com.gbxr.core.place.SensorFrame
 import com.gbxr.core.place.Vec3
 import com.gbxr.core.voice.VoiceListener
@@ -26,6 +28,17 @@ class BotDirectorTest {
         .map { File(it, "bots") }.first { it.isDirectory }
         .listFiles { f -> f.extension == "json" }!!.map { BotProfile.parse(it.readText()) }
 
+    private fun placed(id: String, perception: PerceptionKind, triggers: List<TriggerSpec>) = BotProfile(
+        id = id,
+        name = id,
+        role = "test",
+        voice = "rex",
+        personality = "",
+        instructions = "",
+        avatar = "placeholder.glb",
+        placement = Placement("Spot", triggers, perception = perception),
+    )
+
     private class FakeBackend : BotBackend {
         val perceived = mutableListOf<Pair<String, PerceptionKind>>()
         val tools = mutableListOf<String>()
@@ -36,13 +49,13 @@ class BotDirectorTest {
             perception.also { perceived += botId to kind }
         override fun callTool(botId: String, name: String, argumentsJson: String): String {
             tools += "$botId:$name"
-            if (name == "delegate_to_bot") return """{"missionId":"m1","tasks":[{"taskId":"a","botId":"nova","title":"x"},{"taskId":"b","botId":"juno","title":"y"}]}"""
+            if (name == "delegate_to_bot") return """{"missionId":"m1","tasks":[{"taskId":"a","botId":"maggie","title":"x"},{"taskId":"b","botId":"clair","title":"y"}]}"""
             return if (name == "create_task") """{"taskId":"t9","status":"queued"}""" else """{"ok":true}"""
         }
         override fun notifications() = pending.also { pending = emptyList() }
     }
 
-    private class Harness(roster: List<BotProfile>) {
+    private class Harness(roster: List<BotProfile>, pillBotId: String = "") {
         val backend = FakeBackend()
         val said = mutableListOf<Pair<String, String>>()
         val phone = mutableListOf<Pair<String, String>>()
@@ -68,6 +81,7 @@ class BotDirectorTest {
             companion = { bot, text -> phone += bot.id to text },
             io = { it.run() },
             medsReminder = { "It's time for your Metformin." },
+            pillBotId = pillBotId,
         )
     }
 
@@ -78,46 +92,48 @@ class BotDirectorTest {
 
     @Test
     fun openingTheFridgeMakesPantryLookAndSpeak() {
-        val h = Harness(roster)
-        h.director.placeBot("pantry", "fridge-anchor")
+        val bot = placed("bobby", PerceptionKind.FRIDGE, listOf(TriggerSpec.Gaze(dwellMillis = 800, requireSceneChange = true)))
+        val h = Harness(listOf(bot))
+        h.director.placeBot("bobby", "fridge-anchor")
         h.director.onFrame(SensorFrame(noon, 0, head, gaze, mapOf("fridge-anchor" to fridge), sceneChange = 0.8f))
         h.director.onFrame(SensorFrame(noon, 900, head, gaze, mapOf("fridge-anchor" to fridge), sceneChange = 0.8f))
 
-        assertEquals(listOf("pantry" to PerceptionKind.FRIDGE), h.backend.perceived)
-        assertEquals(listOf("pantry" to "Your spinach needs using today."), h.said)
-        assertTrue(h.states.contains("pantry" to BotState.NOTICING))
+        assertEquals(listOf("bobby" to PerceptionKind.FRIDGE), h.backend.perceived)
+        assertEquals(listOf("bobby" to "Your spinach needs using today."), h.said)
+        assertTrue(h.states.contains("bobby" to BotState.NOTICING))
 
         // Bot starts talking, then finishes: body language follows.
-        h.listeners.getValue("pantry").onAudio(byteArrayOf(0))
-        assertEquals(BotState.SPEAKING, h.director.state("pantry"))
-        h.listeners.getValue("pantry").onResponseDone()
-        assertEquals(BotState.LISTENING, h.director.state("pantry"))
+        h.listeners.getValue("bobby").onAudio(byteArrayOf(0))
+        assertEquals(BotState.SPEAKING, h.director.state("bobby"))
+        h.listeners.getValue("bobby").onResponseDone()
+        assertEquals(BotState.LISTENING, h.director.state("bobby"))
     }
 
     @Test
     fun pillReminderGoesToPhoneWhenGlassesAreOff() {
-        val h = Harness(roster)
-        h.director.placeBot("pillpal", "pills-anchor")
+        val bot = placed("mandy", PerceptionKind.PILLS, listOf(TriggerSpec.Schedule(listOf("08:00"))))
+        val h = Harness(listOf(bot), pillBotId = "mandy")
+        h.director.placeBot("mandy", "pills-anchor")
         val morning = LocalDateTime.of(2026, 11, 24, 8, 2)
         h.director.onFrame(SensorFrame(morning, 0, head, Vec3(0f, 0f, 1f), emptyMap(), worn = false))
-        assertEquals(listOf("pillpal" to "It's time for your Metformin."), h.phone)
+        assertEquals(listOf("mandy" to "It's time for your Metformin."), h.phone)
         assertTrue(h.said.isEmpty())
     }
 
     @Test
     fun delegatedTaskShowsWorkingAndReportsBack() {
         val h = Harness(roster)
-        h.director.summon("nova")
+        h.director.summon("maggie")
         h.director.onFrame(SensorFrame(noon, 0, head, gaze, emptyMap()))
-        h.listeners.getValue("nova").onToolCall("c1", "create_task", """{"title":"Compare glasses"}""")
-        assertEquals(listOf("nova:create_task"), h.backend.tools)
+        h.listeners.getValue("maggie").onToolCall("c1", "create_task", """{"title":"Compare glasses"}""")
+        assertEquals(listOf("maggie:create_task"), h.backend.tools)
         assertEquals(1, h.toolResults.size)
-        h.director.dismiss("nova")
-        assertEquals(BotState.WORKING, h.director.state("nova"))
+        h.director.dismiss("maggie")
+        assertEquals(BotState.WORKING, h.director.state("maggie"))
 
-        h.backend.pending = listOf(BotNotification("nova", "Task finished: Compare glasses", "t", taskId = "t9"))
+        h.backend.pending = listOf(BotNotification("maggie", "Task finished: Compare glasses", "t", taskId = "t9"))
         h.director.checkNotifications()
-        assertEquals(BotState.NOTICING, h.director.state("nova"))
+        assertEquals(BotState.NOTICING, h.director.state("maggie"))
         assertTrue(h.said.last().second.startsWith("Task finished: Compare glasses"))
     }
 
@@ -127,28 +143,28 @@ class BotDirectorTest {
         h.director.onFrame(SensorFrame(noon, 0, head, gaze, emptyMap()))
         h.director.summon("chief")
         h.listeners.getValue("chief").onToolCall("c1", "delegate_to_bot", """{"goal":"trip"}""")
-        assertEquals(BotState.WORKING, h.director.state("nova"))
-        assertEquals(BotState.WORKING, h.director.state("juno"))
+        assertEquals(BotState.WORKING, h.director.state("maggie"))
+        assertEquals(BotState.WORKING, h.director.state("clair"))
 
-        h.backend.pending = listOf(BotNotification("nova", "Task finished: x", "t", taskId = "a"))
+        h.backend.pending = listOf(BotNotification("maggie", "Task finished: x", "t", taskId = "a"))
         h.director.checkNotifications()
-        assertEquals(BotState.NOTICING, h.director.state("nova"))
-        assertEquals(BotState.WORKING, h.director.state("juno"), "still on its assignment")
+        assertEquals(BotState.NOTICING, h.director.state("maggie"))
+        assertEquals(BotState.WORKING, h.director.state("clair"), "still on its assignment")
     }
 
     @Test
     fun newsDuringQuietHoursIsHeldUntilYouTalk() {
         val h = Harness(roster)
         h.director.onFrame(SensorFrame(LocalDateTime.of(2026, 11, 24, 23, 0), 0, head, gaze, emptyMap()))
-        h.backend.pending = listOf(BotNotification("nova", "Task finished: report", "t", taskId = "z"))
+        h.backend.pending = listOf(BotNotification("maggie", "Task finished: report", "t", taskId = "z"))
         h.director.checkNotifications()
         assertTrue(h.said.isEmpty(), "quiet at night")
-        assertEquals(BotState.NOTICING, h.director.state("nova"))
-        assertEquals(1, h.director.heldMessages("nova").size)
+        assertEquals(BotState.NOTICING, h.director.state("maggie"))
+        assertEquals(1, h.director.heldMessages("maggie").size)
 
-        h.director.summon("nova")
+        h.director.summon("maggie")
         assertTrue(h.said.single().second.startsWith("While you were away: Task finished: report"))
-        assertTrue(h.director.heldMessages("nova").isEmpty())
+        assertTrue(h.director.heldMessages("maggie").isEmpty())
     }
 
     @Test
@@ -158,14 +174,15 @@ class BotDirectorTest {
 
     @Test
     fun quietFindingsStaySilent() {
-        val h = Harness(roster)
+        val bot = placed("stan", PerceptionKind.OBJECTS, listOf(TriggerSpec.Gaze(maxDistanceMeters = 2f, dwellMillis = 2000)))
+        val h = Harness(listOf(bot))
         h.backend.perception = PerceptionResult(null, Priority.LOW)
-        h.director.placeBot("finder", "counter")
+        h.director.placeBot("stan", "counter")
         val counter = Vec3(0f, 1.0f, -1.5f)
         val look = (counter - head).let { Vec3(it.x / it.length(), it.y / it.length(), it.z / it.length()) }
         h.director.onFrame(SensorFrame(noon, 0, head, look, mapOf("counter" to counter)))
         h.director.onFrame(SensorFrame(noon, 2100, head, look, mapOf("counter" to counter)))
-        assertEquals(listOf("finder" to PerceptionKind.OBJECTS), h.backend.perceived)
+        assertEquals(listOf("stan" to PerceptionKind.OBJECTS), h.backend.perceived)
         assertTrue(h.said.isEmpty())
     }
 }

@@ -76,7 +76,7 @@ export const TOOLS = {
         goal: str("The overall goal, in the user's words"),
         assignments: {
           type: "array",
-          items: obj({ botId: str("Teammate id, e.g. 'nova' or 'juno'"), title: str("Short assignment"), details: str("What good looks like") }, ["botId", "title"]),
+          items: obj({ botId: str("Teammate id, e.g. 'maggie' or 'clair'"), title: str("Short assignment"), details: str("What good looks like") }, ["botId", "title"]),
         },
       },
       ["goal", "assignments"],

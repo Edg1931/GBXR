@@ -68,7 +68,7 @@ class BotDirector(
     private val policy: SpeakPolicy = SpeakPolicy(),
     /** Offline medication reminder for the pill bot (from MedicationSchedule). */
     private val medsReminder: (LocalDateTime) -> String? = { null },
-    private val pillBotId: String = "pillpal",
+    private val pillBotId: String = "",
 ) {
     private val bots = bots.associateBy { it.id }
     private val engine = PlaceBotEngine()
@@ -93,7 +93,7 @@ class BotDirector(
         for (wake in engine.onFrame(frame)) handleWake(wake, frame)
     }
 
-    /** "Hey Nova" / tapping a bot / looking at a desk bot and talking. */
+    /** Tapping a bot, or looking at a desk bot and talking. */
     fun summon(botId: String) {
         signal(botId, BotSignal.Wake)
         io.execute {

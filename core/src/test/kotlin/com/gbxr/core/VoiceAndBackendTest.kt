@@ -82,7 +82,7 @@ class VoiceAndBackendTest {
         server.enqueue(MockResponse().setBody("""{"say":"Your spinach needs using today.","priority":"normal","data":{"items":[]}}"""))
         server.start()
         val api = GbxrBackend(server.url("/").toString(), OkHttpClient()) { "jwt-abc" }
-        val result = api.perceive("pantry", PerceptionKind.FRIDGE, listOf(byteArrayOf(9, 9)))
+        val result = api.perceive("maggie", PerceptionKind.FRIDGE, listOf(byteArrayOf(9, 9)))
         assertEquals(Priority.NORMAL, result.priority)
         assertEquals("Your spinach needs using today.", result.say)
 
