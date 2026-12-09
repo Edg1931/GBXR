@@ -2,7 +2,7 @@ import Fastify, { type FastifyRequest } from "fastify";
 import { z, ZodError } from "zod";
 import type { Authenticator } from "./auth.js";
 import type { BotProfile } from "./bots.js";
-import { type Ctx, type Deps, HttpError, profileFor } from "./context.js";
+import { type Ctx, type Deps, HttpError, databaseLoginFailure, profileFor } from "./context.js";
 import { dailySummary } from "./domain/summary.js";
 import { checkMissedDoses, checkPriceWatches } from "./jobs.js";
 import { PERCEPTION_KINDS, perceive, type PerceptionKind } from "./perception.js";
@@ -19,7 +19,11 @@ export function buildServer(deps: Deps, authenticate: Authenticator, opts: { cro
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof HttpError) return reply.status(err.status).send({ error: err.message });
     if (err instanceof ZodError) return reply.status(400).send({ error: "invalid request", issues: err.issues });
-    if (err instanceof XaiError) return reply.status(502).send({ error: "AI service error" });
+    if (err instanceof XaiError) return reply.status(502).send({ error: "AI service error", code: "ai_unavailable" });
+    if (databaseLoginFailure(err)) {
+      console.error("[gbxr] database login failed (28P01). Check DATABASE_URL on Vercel. No connection string logged.");
+      return reply.status(503).send({ error: "Database login failed. Check DATABASE_URL.", code: "database_login_failed" });
+    }
     const status = (err as { statusCode?: number }).statusCode;
     if (status && status < 500) return reply.status(status).send({ error: (err as Error).message });
     console.error(err);
@@ -108,6 +112,22 @@ export function buildServer(deps: Deps, authenticate: Authenticator, opts: { cro
     const meds = z.array(Med).parse(req.body);
     await deps.store.setMeds(uid, meds);
     return meds;
+  });
+
+  // Typed chat. Does not open a realtime voice session, so Send still works
+  // when the microphone path or the voice grant is down.
+  app.post("/v1/chat", async (req) => {
+    const body = BotRef.extend({
+      text: z.string().min(1).max(2000),
+      history: z.array(z.object({ fromUser: z.boolean(), text: z.string().max(2000) })).max(8).optional(),
+    }).parse(req.body);
+    const ctx = await ctxFor(req, body.botId);
+    const earlier = (body.history ?? []).map((turn) => `${turn.fromUser ? "Person" : ctx.bot.name}: ${turn.text}`).join("\n");
+    const reply = await deps.xai.complete({
+      system: `${ctx.bot.instructions}\n\nPersonality: ${ctx.bot.personality}\nThe person you're helping is ${ctx.profile.displayName}. Answer in two short sentences. This is fictional office help. Do not send messages, place calls, or spend money.`,
+      prompt: `${earlier}\nPerson: ${body.text}`.trim(),
+    });
+    return { reply };
   });
 
   // Mints a short-lived xAI secret so the headset talks to xAI directly (low

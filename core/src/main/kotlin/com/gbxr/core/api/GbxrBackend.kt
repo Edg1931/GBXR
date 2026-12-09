@@ -9,6 +9,8 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -42,6 +44,8 @@ class BackendException(val status: Int, message: String) : IOException(message)
 /** What the bot director needs from the backend (fakeable in tests). */
 interface BotBackend {
     fun voiceSession(botId: String): VoiceSessionGrant
+    /** A typed reply. Does not open a realtime voice session. */
+    fun chat(botId: String, text: String): String
     fun perceive(botId: String, kind: PerceptionKind, jpegFrames: List<ByteArray>): PerceptionResult
     fun callTool(botId: String, name: String, argumentsJson: String): String
     fun notifications(): List<BotNotification>
@@ -66,6 +70,14 @@ class GbxrBackend(
     override fun voiceSession(botId: String): VoiceSessionGrant =
         post("/v1/voice/session", buildJsonObject { put("botId", botId) })
             .let { json.decodeFromString(VoiceSessionGrant.serializer(), it) }
+
+    override fun chat(botId: String, text: String): String {
+        val body = post("/v1/chat", buildJsonObject {
+            put("botId", botId)
+            put("text", text)
+        })
+        return json.parseToJsonElement(body).jsonObject["reply"]?.jsonPrimitive?.content.orEmpty()
+    }
 
     override fun perceive(botId: String, kind: PerceptionKind, jpegFrames: List<ByteArray>): PerceptionResult {
         val body = buildJsonObject {

@@ -3,7 +3,9 @@ package com.gbxr.core
 import com.gbxr.core.place.DeskActivity
 import com.gbxr.core.place.DeskBounds
 import com.gbxr.core.place.DeskLife
+import com.gbxr.core.place.OfficeLayout
 import com.gbxr.core.place.ambientLine
+import com.gbxr.core.place.deskPartner
 import kotlin.math.sqrt
 import kotlin.random.Random
 import kotlin.test.Test
@@ -85,6 +87,50 @@ class DeskLifeTest {
     }
 
     @Test
+    fun theyStartAtTheirOwnDesksInsteadOfWandering() {
+        val life = life()
+        val snaps = life.tick(1_000L, 0.1f)
+        val maggie = snaps.first { it.id == "maggie" }
+        assertEquals(DeskActivity.WORK, maggie.activity)
+        assertTrue(kotlin.math.abs(maggie.x - -0.4f) < 0.05f)
+        assertTrue(!maggie.walking)
+    }
+
+    @Test
+    fun aWaterTripGoesToTheCoolerAndComesBack() {
+        val life = life()
+        life.tick(0L, 0.1f)
+        life.sendTo("lisa", "water", 100L)
+        var now = 100L
+        var lisa = life.tick(now, 0.1f).first { it.id == "lisa" }
+        var reached = false
+        repeat(80) {
+            now += 100
+            lisa = life.tick(now, 0.1f).first { it.id == "lisa" }
+            if (kotlin.math.abs(lisa.x - 0.8f) < 0.2f) reached = true
+        }
+        assertTrue(reached, "lisa never reached the cooler")
+        repeat(160) {
+            now += 100
+            lisa = life.tick(now, 0.1f).first { it.id == "lisa" }
+        }
+        assertEquals(DeskActivity.WORK, lisa.activity)
+        assertTrue(kotlin.math.abs(lisa.x - 0.4f) < 0.15f, "lisa did not return to her desk (${lisa.x})")
+    }
+
+    @Test
+    fun theOfficeHasADeskPerBotAndSharedPlacesInsideTheBounds() {
+        val plan = OfficeLayout.plan(24)
+        assertEquals(24, plan.desks.size)
+        val spots = plan.desks + plan.water + plan.coffee + plan.meeting + plan.plants + plan.cabinets
+        for (spot in spots) {
+            assertTrue(plan.bounds.contains(spot.x, spot.z, margin = 0.02f), "$spot is outside the office")
+        }
+        assertEquals("clair", deskPartner("lisa"))
+        assertEquals("maggie", deskPartner("mark"))
+    }
+
+    @Test
     fun ambientLinesUseTheBotsRole() {
         val line = ambientLine("Penny Pincher", "Financial", 1)
         assertTrue(line.contains("financial"), line)
@@ -98,7 +144,7 @@ class DeskLifeTest {
             DeskLife.Seed("bobby", "Bobby Buysmart", "Buyers, showings and tours", -0.2f, -0.1f),
         ),
         bounds,
-        Random(7),
+        random = Random(7),
     )
 
     private fun closestPair(points: List<Pair<Float, Float>>): Float {

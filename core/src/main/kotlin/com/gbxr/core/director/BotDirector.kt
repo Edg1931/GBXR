@@ -124,9 +124,16 @@ class BotDirector(
         if (line.isEmpty()) return
         talk.onUserWords(botId, line, partial = false)
         io.execute {
-            val link = ensureVoice(bot(botId))
-            if (link == null) return@execute
-            link.sendUserText(line)
+            val reply = runCatching { backend.chat(botId, line) }.getOrElse {
+                talk.onVoiceError(botId, "Chat failed: ${it.javaClass.simpleName}: ${it.message}")
+                return@execute
+            }
+            if (reply.isBlank()) {
+                talk.onVoiceError(botId, "Chat returned no reply")
+                return@execute
+            }
+            talk.onBotWords(botId, reply, partial = false)
+            talk.onSpeakLocally(botId, reply)
         }
     }
 

@@ -9,7 +9,10 @@ import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
@@ -31,7 +34,6 @@ import com.gbxr.app.ui.AuraTheme
 import com.gbxr.app.ui.CompanionScreen
 import com.gbxr.app.ui.CrewState
 import com.gbxr.app.ui.SignInScreen
-import com.gbxr.app.xr.XrPanel
 import com.gbxr.app.xr.XrStage
 import com.gbxr.core.api.GbxrBackend
 import com.gbxr.core.care.Medication
@@ -139,7 +141,11 @@ class MainActivity : ComponentActivity() {
             .map { BotProfile.parse(assets.open("bots/$it").bufferedReader().readText()) }
             .sortedBy { it.placement == null } // place bots first
         setContent {
-            AuraTheme {
+            if (signedIn && spatial && stageRef != null) {
+                // Full space: the activity window is hidden. Name tags and the
+                // thought bubble live on the figures, not in this window.
+                Box(Modifier.fillMaxSize()) {}
+            } else AuraTheme {
                 if (!signedIn) {
                     SignInScreen(
                         showDebug = BuildConfig.DEBUG,
@@ -193,13 +199,7 @@ class MainActivity : ComponentActivity() {
                             onSaveDebug = if (BuildConfig.DEBUG) ({ saveDebug() }) else null,
                         )
                     }
-                    if (spatial && stageRef != null) {
-                        if (shown.isNotEmpty()) {
-                            XrPanel(screen, width = settings.panelWidthDp().dp, height = settings.panelHeightDp().dp)
-                        }
-                    } else {
-                        screen()
-                    }
+                    screen()
                 }
             }
         }
