@@ -7,6 +7,8 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
@@ -44,8 +46,8 @@ class BackendException(val status: Int, message: String) : IOException(message)
 /** What the bot director needs from the backend (fakeable in tests). */
 interface BotBackend {
     fun voiceSession(botId: String): VoiceSessionGrant
-    /** A typed reply. Does not open a realtime voice session. */
-    fun chat(botId: String, text: String): String
+    /** A typed reply. [history] is earlier turns, oldest first, not including [text]. */
+    fun chat(botId: String, text: String, history: List<Pair<Boolean, String>>): String
     fun perceive(botId: String, kind: PerceptionKind, jpegFrames: List<ByteArray>): PerceptionResult
     fun callTool(botId: String, name: String, argumentsJson: String): String
     fun notifications(): List<BotNotification>
@@ -71,10 +73,18 @@ class GbxrBackend(
         post("/v1/voice/session", buildJsonObject { put("botId", botId) })
             .let { json.decodeFromString(VoiceSessionGrant.serializer(), it) }
 
-    override fun chat(botId: String, text: String): String {
+    override fun chat(botId: String, text: String, history: List<Pair<Boolean, String>>): String {
         val body = post("/v1/chat", buildJsonObject {
             put("botId", botId)
             put("text", text)
+            put("history", buildJsonArray {
+                history.takeLast(8).forEach { (fromUser, line) ->
+                    add(buildJsonObject {
+                        put("fromUser", fromUser)
+                        put("text", line)
+                    })
+                }
+            })
         })
         return json.parseToJsonElement(body).jsonObject["reply"]?.jsonPrimitive?.content.orEmpty()
     }

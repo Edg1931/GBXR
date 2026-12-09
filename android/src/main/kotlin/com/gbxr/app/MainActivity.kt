@@ -141,9 +141,9 @@ class MainActivity : ComponentActivity() {
             .map { BotProfile.parse(assets.open("bots/$it").bufferedReader().readText()) }
             .sortedBy { it.placement == null } // place bots first
         setContent {
-            if (signedIn && spatial && stageRef != null) {
-                // Full space: the activity window is hidden. Name tags and the
-                // thought bubble live on the figures, not in this window.
+            val officeComplete = signedIn && spatial && stageRef != null && crewOnDesk && !seating && missingAvatarIds.isEmpty()
+            if (officeComplete) {
+                // Full space, every figure seated: the activity window stays hidden.
                 Box(Modifier.fillMaxSize()) {}
             } else AuraTheme {
                 if (!signedIn) {
@@ -381,7 +381,8 @@ class MainActivity : ComponentActivity() {
             xr.onClose = { id -> closeBot(id) }
             xr.onTyped = { id, text ->
                 thinking += id
-                if (::director.isInitialized) director.sendUserText(id, text)
+                val earlier = conversations[id]?.history()?.map { it.fromUser to it.text }.orEmpty()
+                if (::director.isInitialized) director.sendUserText(id, text, earlier)
             }
             xr.onSignOut = { signOut() }
         }
@@ -402,8 +403,9 @@ class MainActivity : ComponentActivity() {
             crewOnDesk = seated?.placed == true
             missingAvatarIds = seated?.failedIds.orEmpty()
             seating = false
-            if (stage != null && seated?.placed != true) {
-                android.util.Log.e("GBXR", "Avatar seating failed; showing the flat crew list")
+            if (stage != null && (seated?.placed != true || seated.failedIds.isNotEmpty())) {
+                android.util.Log.e("GBXR", "Avatar seating incomplete; showing the crew list for ${seated?.failedIds?.joinToString().orEmpty().ifEmpty { "every bot" }}")
+                stage.showActivityWindow()
             }
         }
 

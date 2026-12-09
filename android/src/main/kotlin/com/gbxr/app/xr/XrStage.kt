@@ -213,8 +213,8 @@ class XrStage(private val activity: ComponentActivity) {
             )
             lastDeskTick = android.os.SystemClock.uptimeMillis()
             placeOffice(space, office, seeds.map { it.x to it.z })
-            signOutChip(space, office.bounds.halfDepth)
         }
+        signOutChip(space, office.bounds.halfDepth)
         val loaded = pending.size - failed.size
         Log.i(TAG, "Seated $loaded of ${pending.size} avatars on $source")
         if (failed.isNotEmpty()) {
@@ -361,6 +361,12 @@ class XrStage(private val activity: ComponentActivity) {
     private fun hideActivityWindow() {
         runCatching { session.scene.mainPanelEntity.setEnabled(false) }
             .onFailure { Log.e(TAG, "Could not hide the activity window: ${it.javaClass.simpleName}: ${it.message}") }
+    }
+
+    /** Bring the flat crew list back when seating did not place every bot. */
+    fun showActivityWindow() {
+        runCatching { session.scene.mainPanelEntity.setEnabled(true) }
+            .onFailure { Log.e(TAG, "Could not show the activity window: ${it.javaClass.simpleName}: ${it.message}") }
     }
 
     private fun nameTag(bot: BotProfile, parent: Entity, x: Float, z: Float) {

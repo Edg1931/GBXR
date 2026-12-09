@@ -67,6 +67,28 @@ describe("accounts and voice sessions", () => {
     expect(chat.json().reply).toContain("headline");
     expect(minted).toBe(false);
 
+    let prompt = "";
+    t.xai.complete = async (opts) => {
+      prompt = opts.prompt;
+      return "The second option, then.";
+    };
+    const followUp = await t.app.inject({
+      method: "POST",
+      url: "/v1/chat",
+      headers: t.as("edna"),
+      payload: {
+        botId: "wes",
+        text: "What about the second option?",
+        history: [
+          { fromUser: true, text: "Two layouts." },
+          { fromUser: false, text: "A calm site with one clear headline." },
+        ],
+      },
+    });
+    expect(followUp.statusCode).toBe(200);
+    expect(prompt).toContain("Two layouts.");
+    expect(prompt).toContain("What about the second option?");
+
     const meds = await t.app.inject({ url: "/v1/meds", headers: t.as("edna") });
     expect(meds.statusCode).toBe(503);
     expect(meds.json().code).toBe("database_login_failed");
