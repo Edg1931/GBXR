@@ -118,15 +118,22 @@ class BotDirector(
 
     fun heldMessages(botId: String): List<String> = synchronized(held) { held[botId].orEmpty().toList() }
 
-    /** Words typed in the bubble. They are shown immediately and sent to the voice session. */
-    fun sendUserText(botId: String, text: String) {
+    /** Words typed in the bubble. [history] is the earlier turns, oldest first. */
+    fun sendUserText(botId: String, text: String, history: List<Pair<Boolean, String>> = emptyList()) {
         val line = text.trim()
         if (line.isEmpty()) return
         talk.onUserWords(botId, line, partial = false)
         io.execute {
-            val link = ensureVoice(bot(botId))
-            if (link == null) return@execute
-            link.sendUserText(line)
+            val reply = runCatching { backend.chat(botId, line, history) }.getOrElse {
+                talk.onVoiceError(botId, "Chat failed: ${it.javaClass.simpleName}: ${it.message}")
+                return@execute
+            }
+            if (reply.isBlank()) {
+                talk.onVoiceError(botId, "Chat returned no reply")
+                return@execute
+            }
+            talk.onBotWords(botId, reply, partial = false)
+            talk.onSpeakLocally(botId, reply)
         }
     }
 

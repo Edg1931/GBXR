@@ -34,6 +34,63 @@ describe("accounts and voice sessions", () => {
     expect(body.session.tools.map((x: { name: string }) => x.name).sort()).toEqual(["create_task", "list_tasks"]);
   });
 
+  it("keeps voice and typed chat working when the database password is rejected", async () => {
+    const t = setup();
+    const denied = () => {
+      const err = new Error('password authentication failed for user "postgres"');
+      (err as { code?: string }).code = "28P01";
+      throw err;
+    };
+    t.store.getProfile = denied;
+    t.store.getMeds = denied;
+    t.xai.completion = "A calm site with one clear headline.";
+    let minted = false;
+    const originalMint = t.xai.mintClientSecret.bind(t.xai);
+    t.xai.mintClientSecret = async () => {
+      minted = true;
+      return originalMint();
+    };
+
+    const voice = await t.app.inject({ method: "POST", url: "/v1/voice/session", headers: t.as("edna"), payload: { botId: "wes" } });
+    expect(voice.statusCode).toBe(200);
+    expect(voice.json().clientSecret).toBe("eph_secret");
+    expect(minted).toBe(true);
+
+    minted = false;
+    const chat = await t.app.inject({
+      method: "POST",
+      url: "/v1/chat",
+      headers: t.as("edna"),
+      payload: { botId: "wes", text: "What's your favorite website to design in?" },
+    });
+    expect(chat.statusCode).toBe(200);
+    expect(chat.json().reply).toContain("headline");
+    expect(minted).toBe(false);
+
+    const followUp = await t.app.inject({
+      method: "POST",
+      url: "/v1/chat",
+      headers: t.as("edna"),
+      payload: {
+        botId: "wes",
+        text: "What about the second option?",
+        history: [
+          { fromUser: true, text: "Two layouts." },
+          { fromUser: false, text: "A calm site with one clear headline." },
+        ],
+      },
+    });
+    expect(followUp.statusCode).toBe(200);
+    expect(t.xai.lastPrompt).toContain("Two layouts.");
+    expect(t.xai.lastPrompt).toContain("What about the second option?");
+
+    const meds = await t.app.inject({ url: "/v1/meds", headers: t.as("edna") });
+    expect(meds.statusCode).toBe(503);
+    expect(meds.json().code).toBe("database_login_failed");
+    expect(meds.json().error).not.toBe("internal error");
+    expect(JSON.stringify(meds.json())).not.toMatch(/postgres:|postgres@|password=/i);
+  });
+
   it("does not expose system prompts in the bot list", async () => {
     const t = setup();
     const bots = (await t.app.inject({ url: "/v1/bots", headers: t.as("u") })).json();

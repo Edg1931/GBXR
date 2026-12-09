@@ -45,6 +45,7 @@ class BotDirectorTest {
         var perception = PerceptionResult("Your spinach needs using today.", Priority.NORMAL)
         var pending = listOf<BotNotification>()
         override fun voiceSession(botId: String) = VoiceSessionGrant("s", 0, JsonObject(emptyMap()))
+        override fun chat(botId: String, text: String, history: List<Pair<Boolean, String>>) = "On it."
         override fun perceive(botId: String, kind: PerceptionKind, jpegFrames: List<ByteArray>) =
             perception.also { perceived += botId to kind }
         override fun callTool(botId: String, name: String, argumentsJson: String): String {

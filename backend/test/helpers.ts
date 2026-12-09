@@ -9,6 +9,7 @@ export class FakeXai implements Xai {
   vision: Record<string, unknown> = {};
   visionCalls: Array<{ schemaName: string; images: number }> = [];
   completion = "Here is your research brief.";
+  lastPrompt = "";
   async mintClientSecret() {
     return { value: "eph_secret", expiresAt: 1_900_000_000 };
   }
@@ -18,7 +19,8 @@ export class FakeXai implements Xai {
     if (v === undefined) throw new Error(`no fake vision response for ${o.schemaName}`);
     return v;
   }
-  async complete() {
+  async complete(opts: { prompt: string }) {
+    this.lastPrompt = opts.prompt;
     return this.completion;
   }
 }
