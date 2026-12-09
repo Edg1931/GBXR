@@ -14,12 +14,8 @@ class DeviceVoice(context: Context) {
     private var ready = false
     private val tts = TextToSpeech(context) { status ->
         ready = status == TextToSpeech.SUCCESS
-        if (ready) {
-            tts.language = Locale.US
-            Log.i(TAG, "On-device TTS ready")
-        } else {
-            Log.e(TAG, "On-device TTS failed to start, status=$status")
-        }
+        if (ready) Log.i(TAG, "On-device TTS ready")
+        else Log.e(TAG, "On-device TTS failed to start, status=$status")
     }
 
     fun speak(name: String, voiceId: String, pitch: Float, rate: Float, text: String) {
@@ -29,6 +25,7 @@ class DeviceVoice(context: Context) {
         }
         val line = text.trim()
         if (line.isEmpty()) return
+        runCatching { tts.setLanguage(Locale.US) }
         runCatching { pickVoice(voiceId) }
             .onFailure { Log.w(TAG, "TTS voice pick failed for $voiceId: ${it.message}") }
         tts.setPitch(pitch.coerceIn(0.5f, 2f))

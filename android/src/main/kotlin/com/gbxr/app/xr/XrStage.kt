@@ -81,7 +81,7 @@ class XrStage(private val activity: ComponentActivity) {
     var onTalk: (String) -> Unit = {}
     var onDone: (String) -> Unit = {}
     var onClose: (String) -> Unit = {}
-    var onTyped: (String, String) -> Unit = {}
+    var onTyped: (String, String) -> Unit = { _, _ -> }
     var onSignOut: () -> Unit = {}
 
     private var deskLife: DeskLife? = null
