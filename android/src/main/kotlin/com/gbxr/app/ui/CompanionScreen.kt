@@ -36,6 +36,7 @@ fun CompanionScreen(
     onDone: (String) -> Unit,
     /** XR only: drop a place bot on the surface you're looking at. */
     onPlace: ((String) -> Unit)? = null,
+    onClose: (() -> Unit)? = null,
     notices: List<String> = emptyList(),
     onSignOut: (() -> Unit)? = null,
     debugDraft: DebugDraft? = null,
@@ -81,6 +82,9 @@ fun CompanionScreen(
                         }
                         if (state != BotState.IDLE && state != BotState.SLEEPING) {
                             OutlinedButton(onClick = { onDone(bot.id) }, modifier = Modifier.fillMaxWidth()) { Text("Done", fontSize = 20.sp) }
+                        }
+                        if (onClose != null) {
+                            OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Close", fontSize = 20.sp) }
                         }
                     }
                 }

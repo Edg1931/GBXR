@@ -7,6 +7,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.xr.arcore.Anchor
 import androidx.xr.arcore.AnchorCreateSuccess
 import androidx.xr.arcore.ArDevice
+import androidx.xr.arcore.Plane
+import androidx.xr.arcore.PlaneLabel
+import androidx.xr.arcore.PlaneType
 import androidx.xr.arcore.TrackingState
 import androidx.xr.arcore.hitTest
 import androidx.xr.runtime.AnchorPersistenceMode
@@ -18,17 +21,24 @@ import androidx.xr.runtime.SessionConfigureSuccess
 import androidx.xr.runtime.SessionCreateSuccess
 import androidx.xr.runtime.XrDevice
 import androidx.xr.runtime.math.Pose
+import androidx.xr.runtime.math.Quaternion
 import androidx.xr.runtime.math.Ray
 import androidx.xr.runtime.math.Vector3
 import androidx.xr.scenecore.AnchorSpace
+import androidx.xr.scenecore.Entity
 import androidx.xr.scenecore.ExperimentalGltfAnimationApi
 import androidx.xr.scenecore.GltfAnimation
 import androidx.xr.scenecore.GltfAnimationStartOptions
 import androidx.xr.scenecore.GltfModel
 import androidx.xr.scenecore.GltfModelEntity
+import androidx.xr.scenecore.InputEvent
+import androidx.xr.scenecore.InteractableComponent
 import com.gbxr.core.behavior.BotState
 import com.gbxr.core.model.BotProfile
+import com.gbxr.core.place.CrewLayout
+import com.gbxr.core.place.DeskCandidate
 import com.gbxr.core.place.Vec3
+import kotlinx.coroutines.delay
 import java.nio.file.Paths
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +50,7 @@ import kotlinx.coroutines.withContext
  *
  * Responsibilities:
  *  - start an XR session (or report "not XR" so the app runs in 2D mode)
+ *  - seat the whole crew as 3D figures on a desk in front of the wearer
  *  - place a bot on a surface you're looking at, persist the anchor, restore it
  *  - load each bot's glTF avatar and play the animation for its state
  *  - report head position/direction and anchor positions for the place-bot engine
@@ -51,6 +62,9 @@ class XrStage(private val activity: ComponentActivity) {
     private val avatars = mutableMapOf<String, GltfModelEntity>() // botId -> avatar
     private val playing = mutableMapOf<String, GltfAnimation>() // botId -> current animation
     private val prefs = activity.getSharedPreferences("gbxr_anchors", Context.MODE_PRIVATE)
+
+    /** Pinch or tap on a figure. The activity opens that bot's chat panel. */
+    var onAvatarSelected: (String) -> Unit = {}
 
     /**
      * False on phones, or when configure fails: the caller shows the 2D screen.
@@ -119,6 +133,37 @@ class XrStage(private val activity: ComponentActivity) {
         return placed
     }
 
+    /**
+     * Stand every bot that is not already on an anchor, in two rows on a
+     * horizontal plane in front of the wearer. A virtual desk is used when no
+     * plane is tracking. Returns false when the anchor or every model fails.
+     */
+    suspend fun seatCrew(bots: List<BotProfile>): Boolean {
+        val pending = bots.filter { it.id !in avatars }.sortedBy { it.name }
+        if (pending.isEmpty()) return avatars.isNotEmpty()
+        val head = runCatching { ArDevice.getInstance(session).state.value.devicePose }.getOrElse {
+            Log.e(TAG, "Plane detection failed: no head pose (${it.javaClass.simpleName}: ${it.message})")
+            return false
+        }
+        val forward = forwardOf(head)
+        val (pose, source) = deskPose(head, forward)
+        val anchor = (Anchor.create(session, pose) as? AnchorCreateSuccess)?.anchor
+        if (anchor == null) {
+            Log.e(TAG, "Avatar seating failed: could not create a desk anchor ($source)")
+            return false
+        }
+        val space = AnchorSpace.create(session, anchor)
+        val seats = CrewLayout.seatOffsets(pending.size)
+        var loaded = 0
+        pending.forEachIndexed { index, bot ->
+            val seat = seats[index]
+            val local = Pose(Vector3(seat.x, seat.y, seat.z), Quaternion.Identity)
+            if (attachAvatar(bot, space, local)) loaded++
+        }
+        Log.i(TAG, "Seated $loaded of ${pending.size} avatars on $source")
+        return loaded > 0
+    }
+
     /** Put a bot on the surface the wearer is looking at. Returns the new anchor id. */
     suspend fun placeInFront(bot: BotProfile): String? {
         val head = ArDevice.getInstance(session).state.value.devicePose
@@ -166,21 +211,96 @@ class XrStage(private val activity: ComponentActivity) {
     fun anchorPositions(): Map<String, Vec3> = anchors.mapValues { (_, a) -> a.state.value.pose.translation.toVec3() }
 
     /** Missing or broken avatar files are skipped (the bot still works by voice and panel). */
-    private suspend fun attachAvatar(bot: BotProfile, anchor: Anchor) {
-        runCatching { loadAvatar(bot, anchor) }
-            .onFailure { android.util.Log.w("GBXR", "No avatar for ${bot.id} (${bot.avatar}): ${it.message}") }
+    private suspend fun attachAvatar(bot: BotProfile, anchor: Anchor): Boolean =
+        attachAvatar(bot, AnchorSpace.create(session, anchor), Pose.Identity)
+
+    private suspend fun attachAvatar(bot: BotProfile, parent: Entity, pose: Pose): Boolean {
+        return try {
+            loadAvatar(bot, parent, pose)
+            true
+        } catch (t: Throwable) {
+            Log.e(TAG, "Avatar load failed for ${bot.id} (${bot.avatar}): ${t.javaClass.simpleName}: ${t.message}")
+            false
+        }
     }
 
-    private suspend fun loadAvatar(bot: BotProfile, anchor: Anchor) {
+    private suspend fun loadAvatar(bot: BotProfile, parent: Entity, pose: Pose) {
         val file = avatarFile(bot)
         val model = GltfModel.create(session, Paths.get("avatars", file))
-        val entity = GltfModelEntity.create(session, model)
-        entity.parent = AnchorSpace.create(session, anchor) // follows the anchor in the room
-        entity.setScale(0.15f) // desk-sized companions
-        // Additive see-through optics (Aura) only add light. Dark outfits and
-        // black cloth render faint or disappear. Prefer light colors on the model.
+        val entity = GltfModelEntity.create(session, model, pose, parent)
+        entity.setScale(CrewLayout.FIGURE_SCALE) // ~20 cm when the model is about 1 m tall
+        val taps = InteractableComponent.create(session) { event ->
+            if (event.action == InputEvent.Action.UP) onAvatarSelected(bot.id)
+        }
+        if (!entity.addComponent(taps)) {
+            Log.w(TAG, "Avatar input was not attached for ${bot.id}; pinch will not open the chat")
+        }
         avatars[bot.id] = entity
         play(bot.id, BotState.IDLE)
+        Log.i(TAG, "Avatar loaded for ${bot.id} from avatars/$file")
+    }
+
+    /**
+     * A tracked table or other upward plane in front of the wearer, else a
+     * virtual desk 0.7 m ahead and about half a meter below eye height.
+     */
+    private suspend fun deskPose(head: Pose, forward: Vector3): Pair<Pose, String> {
+        val rotation = yawFacingWearer(forward)
+        val hit = runCatching {
+            val origin = head.translation + forward * 0.45f + Vector3.Up * 0.35f
+            hitTest(session, Ray(origin, Vector3(0f, -1f, 0f)))
+                .firstOrNull { (it.trackable as? Plane)?.type == PlaneType.HORIZONTAL_UPWARD_FACING }
+        }.getOrElse {
+            Log.w(TAG, "Plane hit test failed: ${it.javaClass.simpleName}: ${it.message}")
+            null
+        }
+        if (hit != null) {
+            Log.i(TAG, "Plane detection used a downward hit ${hit.distance} m below the gaze")
+            return Pose(hit.hitPose.translation, rotation) to "a detected plane"
+        }
+        var tracked = trackedDesks(head.translation, forward)
+        if (CrewLayout.chooseDesk(tracked.map { it.second }) == null) {
+            delay(1500)
+            tracked = trackedDesks(head.translation, forward)
+        }
+        val chosen = CrewLayout.chooseDesk(tracked.map { it.second })
+        val plane = tracked.firstOrNull { it.second == chosen }?.first
+        if (plane != null) {
+            Log.i(TAG, "Plane detection chose ${plane.state.value.label} at ${plane.state.value.centerPose.translation}")
+            return Pose(plane.state.value.centerPose.translation, rotation) to "a detected plane"
+        }
+        Log.w(TAG, "Plane detection found no horizontal surface in front; using a virtual desk 0.7 m ahead")
+        val pos = head.translation + forward * CrewLayout.FALLBACK_FORWARD_METERS + Vector3(0f, -CrewLayout.FALLBACK_DROP_METERS, 0f)
+        return Pose(pos, rotation) to "the virtual desk"
+    }
+
+    private fun trackedDesks(head: Vector3, forward: Vector3): List<Pair<Plane, DeskCandidate>> {
+        val planes = runCatching { Plane.subscribe(session).value }.getOrElse {
+            Log.w(TAG, "Plane.subscribe failed: ${it.javaClass.simpleName}: ${it.message}")
+            return emptyList()
+        }
+        return planes.mapNotNull { plane ->
+            val state = plane.state.value
+            val center = state.centerPose.translation
+            val to = center - head
+            val distance = to.length
+            val inFront = distance > 1e-3f && (to / distance) dot forward > 0.2f
+            plane to DeskCandidate(
+                center = center.toVec3(),
+                distanceMeters = distance,
+                inFront = inFront,
+                horizontalUp = plane.type == PlaneType.HORIZONTAL_UPWARD_FACING,
+                tracking = state.trackingState == TrackingState.TRACKING,
+                table = state.label == PlaneLabel.TABLE,
+            )
+        }
+    }
+
+    /** Anchor +Z points back at the wearer so a +Z-facing model looks at them. */
+    private fun yawFacingWearer(forward: Vector3): Quaternion {
+        val toward = Vector3(-forward.x, 0f, -forward.z)
+        if (toward.length < 1e-4f) return Quaternion.Identity
+        return Quaternion.fromLookTowards(toward.toNormalized(), Vector3.Up)
     }
 
     /** Named model when it is in assets; otherwise the shared stand-in. */
