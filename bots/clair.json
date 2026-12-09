@@ -28,5 +28,7 @@
       "wave"
     ],
     "bodyLanguage": "Unflappable, deadline-driven closer"
-  }
+  },
+  "voicePitch": 1.06,
+  "voiceRate": 0.97
 }

@@ -1,7 +1,10 @@
 package com.gbxr.app.xr
 
 import android.content.Context
+import android.graphics.Color
 import android.util.Log
+import android.util.TypedValue
+import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.xr.arcore.Anchor
@@ -35,9 +38,16 @@ import androidx.xr.scenecore.InputEvent
 import androidx.xr.scenecore.InteractableComponent
 import com.gbxr.core.behavior.BotState
 import com.gbxr.core.model.BotProfile
+import androidx.xr.runtime.math.FloatSize2d
+import androidx.xr.scenecore.PanelEntity
+import androidx.xr.scenecore.PointSourceParams
+import androidx.xr.scenecore.SpatialAudioTrack
 import com.gbxr.core.place.CrewLayout
+import com.gbxr.core.place.DeskBounds
 import com.gbxr.core.place.DeskCandidate
+import com.gbxr.core.place.DeskLife
 import com.gbxr.core.place.Vec3
+import android.media.AudioTrack
 import kotlinx.coroutines.delay
 import java.nio.file.Paths
 import java.util.UUID
@@ -68,6 +78,21 @@ class XrStage(private val activity: ComponentActivity) {
 
     /** Pinch or tap on a figure. The activity opens that bot's chat panel. */
     var onAvatarSelected: (String) -> Unit = {}
+    var onTalk: (String) -> Unit = {}
+    var onDone: (String) -> Unit = {}
+    var onClose: (String) -> Unit = {}
+    var onTyped: (String, String) -> Unit = { _, _ -> }
+    var onSignOut: () -> Unit = {}
+
+    private var deskLife: DeskLife? = null
+    private var deskSpace: Entity? = null
+    private val roster = mutableMapOf<String, BotProfile>()
+    private var selectedId: String? = null
+    private var talkCard: OverheadCard? = null
+    private var talkPanel: PanelEntity? = null
+    private val walking = mutableSetOf<String>()
+    private var lastDeskTick = 0L
+    private val ambient = mutableListOf<Pair<TextView, PanelEntity>>()
 
     /**
      * False on phones, or when configure fails: the caller shows the 2D screen.
@@ -158,12 +183,23 @@ class XrStage(private val activity: ComponentActivity) {
             return CrewSeatResult(false, pending.map { it.id }.toSet())
         }
         val space = AnchorSpace.create(session, anchor)
+        deskSpace = space
         val seats = CrewLayout.seatOffsets(pending.size)
         val failed = mutableSetOf<String>()
+        val seeds = mutableListOf<DeskLife.Seed>()
         pending.forEachIndexed { index, bot ->
             val seat = seats[index]
             val local = Pose(Vector3(seat.x, seat.y, seat.z), Quaternion.Identity)
-            if (!attachAvatar(bot, space, local)) failed += bot.id
+            if (attachAvatar(bot, space, local)) {
+                roster[bot.id] = bot
+                seeds += DeskLife.Seed(bot.id, bot.name, bot.role, seat.x, seat.z)
+            } else {
+                failed += bot.id
+            }
+        }
+        if (seeds.isNotEmpty()) {
+            deskLife = DeskLife(seeds, deskBounds(seeds))
+            lastDeskTick = android.os.SystemClock.uptimeMillis()
         }
         val loaded = pending.size - failed.size
         Log.i(TAG, "Seated $loaded of ${pending.size} avatars on $source")
@@ -194,6 +230,145 @@ class XrStage(private val activity: ComponentActivity) {
             a.detach()
         }
         prefs.edit().remove(anchorId).apply()
+    }
+
+    /** Advance wandering. Call about ten times a second from the sensor loop. */
+    fun tickDesk(nowMillis: Long = android.os.SystemClock.uptimeMillis()) {
+        val life = deskLife ?: return
+        val dt = ((nowMillis - lastDeskTick).coerceIn(16L, 200L)) / 1000f
+        lastDeskTick = nowMillis
+        val snaps = runCatching { life.tick(nowMillis, dt) }.getOrElse {
+            Log.e(TAG, "Desk life failed: ${it.javaClass.simpleName}: ${it.message}")
+            return
+        }
+        for (snap in snaps) {
+            val entity = avatars[snap.id] ?: continue
+            val yaw = Math.toDegrees(snap.yawRadians.toDouble()).toFloat()
+            runCatching {
+                entity.setPose(Pose(Vector3(snap.x, snap.bobMeters, snap.z), Quaternion.fromEulerAngles(0f, yaw, 0f)))
+            }.onFailure { Log.e(TAG, "Avatar move failed for ${snap.id}: ${it.message}") }
+            if (snap.id != selectedId) setWalking(snap.id, snap.walking)
+        }
+        showAmbient(snaps)
+        positionTalkPanel(snaps.firstOrNull { it.id == selectedId })
+    }
+
+    private fun showAmbient(snaps: List<com.gbxr.core.place.DeskSnapshot>) {
+        val parent = deskSpace ?: return
+        val lines = snaps.filter { it.bubble != null && it.id != selectedId }.take(4)
+        while (ambient.size < lines.size) {
+            val view = TextView(activity).apply {
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                setBackgroundColor(Color.parseColor("#E6161B22"))
+                setPadding(16, 10, 16, 10)
+            }
+            val panel = runCatching {
+                PanelEntity.create(session, view, FloatSize2d(0.22f, 0.06f), "gbxr-ambient-${ambient.size}", parent = parent)
+            }.getOrElse {
+                Log.e(TAG, "Ambient bubble failed: ${it.javaClass.simpleName}: ${it.message}")
+                return
+            }
+            ambient += view to panel
+        }
+        ambient.forEachIndexed { index, (view, panel) ->
+            val snap = lines.getOrNull(index)
+            if (snap == null) {
+                panel.setEnabled(false)
+            } else {
+                view.text = snap.bubble
+                panel.setEnabled(true)
+                panel.setPose(Pose(Vector3(snap.x, 0.32f, snap.z), Quaternion.Identity))
+            }
+        }
+    }
+
+    fun attend(id: String) {
+        selectedId = id
+        deskLife?.attend(id)
+        setWalking(id, false)
+        play(id, BotState.NOTICING)
+        ensureTalkPanel()
+        talkPanel?.setEnabled(true)
+    }
+
+    fun release(id: String) {
+        deskLife?.release(id, android.os.SystemClock.uptimeMillis())
+        if (selectedId == id) {
+            selectedId = null
+            talkPanel?.setEnabled(false)
+        }
+        setWalking(id, false)
+        play(id, BotState.IDLE)
+    }
+
+    fun handoff(fromId: String, toId: String) {
+        deskLife?.approach(toId, fromId, android.os.SystemClock.uptimeMillis())
+    }
+
+    fun showConversation(id: String, name: String, thinking: Boolean, history: String, userLive: String, botLive: String) {
+        if (id != selectedId) return
+        runCatching {
+            ensureTalkPanel()
+            talkCard?.show(id, name, thinking, history, userLive, botLive)
+            talkPanel?.setEnabled(true)
+        }.onFailure { Log.e(TAG, "Conversation bubble failed for $id: ${it.javaClass.simpleName}: ${it.message}") }
+    }
+
+    fun spatialize(botId: String, track: AudioTrack) {
+        val entity = avatars[botId] ?: return
+        runCatching {
+            SpatialAudioTrack.setPointSourceParams(session, track, PointSourceParams(), entity)
+            Log.i(TAG, "Spatial audio attached to $botId")
+        }.onFailure { Log.w(TAG, "Spatial audio failed for $botId: ${it.javaClass.simpleName}: ${it.message}") }
+    }
+
+    private fun ensureTalkPanel() {
+        if (talkPanel != null) return
+        val parent = deskSpace ?: return
+        val card = OverheadCard(activity, onTalk, onDone, onClose, onTyped, onSignOut)
+        talkCard = card
+        talkPanel = runCatching {
+            PanelEntity.create(
+                session,
+                card.view,
+                FloatSize2d(0.34f, 0.38f),
+                "gbxr-talk",
+                Pose(Vector3(0f, 0.42f, 0f), Quaternion.Identity),
+                parent,
+            )
+        }.getOrElse {
+            Log.e(TAG, "Conversation bubble failed to create: ${it.javaClass.simpleName}: ${it.message}")
+            null
+        }
+    }
+
+    private fun positionTalkPanel(snap: com.gbxr.core.place.DeskSnapshot?) {
+        val panel = talkPanel ?: return
+        val place = snap ?: return
+        runCatching {
+            panel.setPose(Pose(Vector3(place.x, 0.42f + place.bobMeters, place.z), Quaternion.Identity))
+        }.onFailure { Log.e(TAG, "Conversation bubble move failed: ${it.message}") }
+    }
+
+    private fun setWalking(id: String, walking: Boolean) {
+        if (walking == (id in this.walking)) return
+        if (walking) this.walking += id else this.walking -= id
+        val clips = animationsOf(avatars[id] ?: return)
+        val walk = clips.firstOrNull { it.name == "walk" }
+        if (walk != null && walking) {
+            playing.remove(id)?.takeIf { it !== walk }?.stop()
+            walk.start(GltfAnimationStartOptions(true))
+            playing[id] = walk
+        } else if (!walking) {
+            play(id, BotState.IDLE)
+        }
+    }
+
+    private fun deskBounds(seeds: List<DeskLife.Seed>): DeskBounds {
+        val halfW = (seeds.maxOf { kotlin.math.abs(it.x) } + 0.28f).coerceAtLeast(0.7f)
+        val halfD = (seeds.maxOf { kotlin.math.abs(it.z) } + 0.28f).coerceAtLeast(0.45f)
+        return DeskBounds(halfW, halfD)
     }
 
     /** Plays the avatar animation named after the state (falls back to "idle"). */

@@ -28,5 +28,7 @@
       "wave"
     ],
     "bodyLanguage": "Thoughtful, loves surprises"
-  }
+  },
+  "voicePitch": 1.0,
+  "voiceRate": 1.0
 }

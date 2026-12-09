@@ -14,8 +14,12 @@ data class BotProfile(
     val id: String,
     val name: String,
     val role: String,
-    /** xAI voice id (built-in like "eve"/"ara", or a cloned voice id). */
+    /** xAI realtime voice id (rex, leo, sal, eve, ara). Swap in a Grok Bot id here later. */
     val voice: String,
+    /** On-device TTS pitch, used when realtime audio does not arrive. 1 is unchanged. */
+    val voicePitch: Float = 1f,
+    /** On-device TTS rate, used when realtime audio does not arrive. 1 is unchanged. */
+    val voiceRate: Float = 1f,
     val personality: String,
     /** System prompt sent to the realtime voice session. */
     val instructions: String,

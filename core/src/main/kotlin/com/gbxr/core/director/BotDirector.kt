@@ -36,8 +36,18 @@ interface AvatarStage {
 /** A live voice conversation with one bot. */
 interface VoiceLink {
     fun say(text: String)
+    fun sendUserText(text: String) {}
     fun sendToolResult(callId: String, outputJson: String)
     fun close()
+}
+
+/** Live words for the bubble above a bot. Defaults do nothing. */
+interface TalkSurface {
+    fun onUserWords(botId: String, text: String, partial: Boolean) {}
+    fun onBotWords(botId: String, text: String, partial: Boolean) {}
+    fun onVoiceError(botId: String, message: String) {}
+    /** The reply text is ready and no realtime audio arrived, so speak it on the device. */
+    fun onSpeakLocally(botId: String, text: String) {}
 }
 
 fun interface VoiceConnector {
@@ -69,6 +79,7 @@ class BotDirector(
     /** Offline medication reminder for the pill bot (from MedicationSchedule). */
     private val medsReminder: (LocalDateTime) -> String? = { null },
     private val pillBotId: String = "",
+    private val talk: TalkSurface = object : TalkSurface {},
 ) {
     private val bots = bots.associateBy { it.id }
     private val engine = PlaceBotEngine()
@@ -106,6 +117,18 @@ class BotDirector(
     }
 
     fun heldMessages(botId: String): List<String> = synchronized(held) { held[botId].orEmpty().toList() }
+
+    /** Words typed in the bubble. They are shown immediately and sent to the voice session. */
+    fun sendUserText(botId: String, text: String) {
+        val line = text.trim()
+        if (line.isEmpty()) return
+        talk.onUserWords(botId, line, partial = false)
+        io.execute {
+            val link = ensureVoice(bot(botId))
+            if (link == null) return@execute
+            link.sendUserText(line)
+        }
+    }
 
     fun dismiss(botId: String) {
         signal(botId, BotSignal.Dismissed)
@@ -189,28 +212,50 @@ class BotDirector(
     @Synchronized
     private fun ensureVoice(bot: BotProfile): VoiceLink? {
         links[bot.id]?.let { return it }
-        val grant = runCatching { backend.voiceSession(bot.id) }.getOrNull() ?: return null
-        val link = voice.connect(bot, grant, listenerFor(bot))
+        val grant = runCatching { backend.voiceSession(bot.id) }.getOrElse {
+            talk.onVoiceError(bot.id, "Voice session failed: ${it.javaClass.simpleName}: ${it.message}")
+            return null
+        }
+        val link = runCatching { voice.connect(bot, grant, listenerFor(bot)) }.getOrElse {
+            talk.onVoiceError(bot.id, "Voice connect failed: ${it.javaClass.simpleName}: ${it.message}")
+            return null
+        }
         links[bot.id] = link
         return link
     }
 
     private fun listenerFor(bot: BotProfile) = object : VoiceListener {
-        override fun onUserSpeechStarted() = signal(bot.id, BotSignal.UserSpeechStarted)
-        override fun onUserSpeechStopped() = signal(bot.id, BotSignal.UserSpeechStopped)
         private var speaking = false
+        private var heardAudio = false
+        private var lastBotLine = ""
+        override fun onUserSpeechStarted() {
+            heardAudio = false
+            signal(bot.id, BotSignal.UserSpeechStarted)
+        }
+        override fun onUserSpeechStopped() = signal(bot.id, BotSignal.UserSpeechStopped)
+        override fun onUserTranscript(text: String, final: Boolean) {
+            talk.onUserWords(bot.id, text, partial = !final)
+        }
         override fun onAudio(pcm16: ByteArray) {
+            heardAudio = true
             if (!speaking) {
                 speaking = true
                 signal(bot.id, BotSignal.ResponseAudioStarted)
             }
         }
         override fun onTranscript(text: String, final: Boolean) {
+            if (final) lastBotLine = text
+            talk.onBotWords(bot.id, text, partial = !final)
             if (final) stage.showCaption(bot.id, text)
         }
         override fun onResponseDone() {
             speaking = false
             signal(bot.id, BotSignal.ResponseFinished)
+            if (!heardAudio && lastBotLine.isNotBlank()) talk.onSpeakLocally(bot.id, lastBotLine)
+            heardAudio = false
+        }
+        override fun onError(message: String) {
+            talk.onVoiceError(bot.id, message)
         }
         override fun onToolCall(callId: String, name: String, argumentsJson: String) = io.execute {
             val output = runCatching { backend.callTool(bot.id, name, argumentsJson) }

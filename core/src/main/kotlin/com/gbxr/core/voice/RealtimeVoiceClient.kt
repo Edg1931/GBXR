@@ -27,6 +27,8 @@ interface VoiceListener {
     /** Raw PCM16 audio from the bot, to play and to drive lip-sync. */
     fun onAudio(pcm16: ByteArray) {}
     fun onTranscript(text: String, final: Boolean) {}
+    /** The wearer's words, when the session is transcribing the microphone. */
+    fun onUserTranscript(text: String, final: Boolean) {}
     /** The model wants a tool run. Reply with [RealtimeVoiceClient.sendToolResult]. */
     fun onToolCall(callId: String, name: String, argumentsJson: String) {}
     fun onResponseDone() {}
@@ -102,6 +104,32 @@ class RealtimeVoiceClient(
         send(buildJsonObject { put("type", "response.create") })
     }
 
+    /** Typed words from the bubble. The bot answers in its own voice. */
+    fun sendUserText(text: String) {
+        send(buildJsonObject {
+            put("type", "conversation.item.create")
+            putJsonObject("item") {
+                put("type", "message")
+                put("role", "user")
+                put("content", JsonArray(listOf(buildJsonObject {
+                    put("type", "input_text")
+                    put("text", text)
+                })))
+            }
+        })
+        send(buildJsonObject { put("type", "response.create") })
+    }
+
+    /** Ask the session to transcribe the microphone. A refusal is reported as an error and ignored. */
+    fun enableInputTranscript() {
+        send(buildJsonObject {
+            put("type", "session.update")
+            putJsonObject("session") {
+                putJsonObject("input_audio_transcription") { put("model", "whisper-1") }
+            }
+        })
+    }
+
     fun sendToolResult(callId: String, outputJson: String) {
         send(buildJsonObject {
             put("type", "conversation.item.create")
@@ -128,6 +156,10 @@ class RealtimeVoiceClient(
         when (event.str("type")) {
             "input_audio_buffer.speech_started" -> listener.onUserSpeechStarted()
             "input_audio_buffer.speech_stopped" -> listener.onUserSpeechStopped()
+            "conversation.item.input_audio_transcription.delta" ->
+                event.str("delta")?.let { listener.onUserTranscript(it, final = false) }
+            "conversation.item.input_audio_transcription.completed" ->
+                event.str("transcript")?.let { listener.onUserTranscript(it, final = true) }
             "response.audio.delta", "response.output_audio.delta" ->
                 event.str("delta")?.let { listener.onAudio(Base64.getDecoder().decode(it)) }
             "response.audio_transcript.delta", "response.output_audio_transcript.delta" ->

@@ -28,5 +28,7 @@
       "wave"
     ],
     "bodyLanguage": "Meticulous, librarian calm"
-  }
+  },
+  "voicePitch": 1.06,
+  "voiceRate": 0.97
 }

@@ -28,5 +28,7 @@
       "wave"
     ],
     "bodyLanguage": "Bright, clear, friendly phone voice"
-  }
+  },
+  "voicePitch": 1.18,
+  "voiceRate": 1.05
 }

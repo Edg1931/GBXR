@@ -28,5 +28,7 @@
       "wave"
     ],
     "bodyLanguage": "Wild-haired excited tinkerer"
-  }
+  },
+  "voicePitch": 0.85,
+  "voiceRate": 0.92
 }

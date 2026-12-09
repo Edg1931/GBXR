@@ -28,5 +28,7 @@
       "wave"
     ],
     "bodyLanguage": "Dry-witted numbers guy"
-  }
+  },
+  "voicePitch": 0.92,
+  "voiceRate": 1.06
 }

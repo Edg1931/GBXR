@@ -28,5 +28,7 @@
       "wave"
     ],
     "bodyLanguage": "Sparkling upbeat host"
-  }
+  },
+  "voicePitch": 1.05,
+  "voiceRate": 0.97
 }

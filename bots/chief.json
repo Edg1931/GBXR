@@ -40,5 +40,7 @@
       "nod_approval"
     ],
     "bodyLanguage": "Stands tall at the center of the desk, calm and steady, gestures toward a teammate when handing off work"
-  }
+  },
+  "voicePitch": 0.85,
+  "voiceRate": 0.92
 }

@@ -28,5 +28,7 @@
       "wave"
     ],
     "bodyLanguage": "Kindly bot doctor, curious and precise"
-  }
+  },
+  "voicePitch": 0.76,
+  "voiceRate": 0.97
 }

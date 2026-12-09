@@ -19,6 +19,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.gbxr.app.audio.AndroidVoiceConnector
+import com.gbxr.app.audio.DeviceVoice
 import com.gbxr.app.camera.CameraXFrames
 import com.gbxr.app.camera.SceneChangeMeter
 import com.gbxr.app.camera.attachCameras
@@ -37,7 +38,9 @@ import com.gbxr.core.care.Medication
 import com.gbxr.core.care.MedicationSchedule
 import com.gbxr.core.director.BotDirector
 import com.gbxr.core.director.CompanionNotifier
+import com.gbxr.core.director.TalkSurface
 import com.gbxr.core.model.BotProfile
+import com.gbxr.core.place.ConversationLog
 import com.gbxr.core.place.SensorFrame
 import com.gbxr.core.place.Vec3
 import com.gbxr.core.runtime.StartupPlan
@@ -81,6 +84,40 @@ class MainActivity : ComponentActivity() {
     private var seating by mutableStateOf(false)
     private var selectedBotId by mutableStateOf<String?>(null)
     private var missingAvatarIds by mutableStateOf<Set<String>>(emptySet())
+    private val conversations = mutableMapOf<String, ConversationLog>()
+    private val thinking = mutableSetOf<String>()
+    private val deviceVoice by lazy { DeviceVoice(this) }
+    private val talk = object : TalkSurface {
+        override fun onUserWords(botId: String, text: String, partial: Boolean) {
+            runOnUiThread {
+                conversation(botId).userWords(text, partial)
+                if (!partial) thinking += botId
+                refreshBubble(botId)
+            }
+        }
+        override fun onBotWords(botId: String, text: String, partial: Boolean) {
+            runOnUiThread {
+                conversation(botId).botWords(text, partial)
+                if (!partial) {
+                    thinking -= botId
+                    handoffIfNamed(botId, text)
+                }
+                refreshBubble(botId)
+            }
+        }
+        override fun onVoiceError(botId: String, message: String) {
+            android.util.Log.e("GBXR", "Voice failed for $botId: $message")
+            runOnUiThread {
+                conversation(botId).botWords(message, partial = false)
+                refreshBubble(botId)
+            }
+        }
+        override fun onSpeakLocally(botId: String, text: String) {
+            val bot = bots.firstOrNull { it.id == botId } ?: return
+            android.util.Log.w("GBXR", "No realtime audio for $botId; using on-device TTS")
+            deviceVoice.speak(bot.name, bot.voice, bot.voicePitch, bot.voiceRate, text)
+        }
+    }
 
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
         lifecycleScope.launch {
@@ -120,9 +157,8 @@ class MainActivity : ComponentActivity() {
                         onPassword = { password = it },
                     )
                 } else {
-                    val waitingForFigures = spatial && (crewOnDesk || seating)
-                    val shown = if (waitingForFigures) {
-                        bots.filter { it.id == selectedBotId || it.id in missingAvatarIds }
+                    val shown = if (spatial && (crewOnDesk || seating)) {
+                        if (seating) emptyList() else bots.filter { it.id in missingAvatarIds }
                     } else {
                         bots
                     }
@@ -135,12 +171,8 @@ class MainActivity : ComponentActivity() {
                                 if (::director.isInitialized) director.dismiss(id)
                                 if (selectedBotId == id) selectedBotId = null
                             },
-                            onClose = if (waitingForFigures && selectedBotId != null) {
-                                { selectedBotId = null }
-                            } else {
-                                null
-                            },
-                            onPlace = if (waitingForFigures) {
+                            onClose = null,
+                            onPlace = if (spatial && crewOnDesk) {
                                 null
                             } else {
                                 stageRef?.let { stage ->
@@ -154,22 +186,16 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             },
-                            notices = if (shown.size <= 1 && waitingForFigures) emptyList() else notices(plan, spatial),
+                            notices = notices(plan, spatial),
                             onSignOut = { signOut() },
-                            debugDraft = if (BuildConfig.DEBUG && !waitingForFigures) draft else null,
+                            debugDraft = if (BuildConfig.DEBUG && !(spatial && crewOnDesk)) draft else null,
                             onDebugChange = if (BuildConfig.DEBUG) ({ draft = it }) else null,
                             onSaveDebug = if (BuildConfig.DEBUG) ({ saveDebug() }) else null,
                         )
                     }
                     if (spatial && stageRef != null) {
-                        val signOutOnly = crewOnDesk && !seating && shown.isEmpty()
-                        if (shown.isNotEmpty() || signOutOnly) {
-                            val compact = waitingForFigures
-                            XrPanel(
-                                screen,
-                                width = if (signOutOnly) 280.dp else if (compact) 520.dp else settings.panelWidthDp().dp,
-                                height = if (signOutOnly) 160.dp else if (compact) 520.dp else settings.panelHeightDp().dp,
-                            )
+                        if (shown.isNotEmpty()) {
+                            XrPanel(screen, width = settings.panelWidthDp().dp, height = settings.panelHeightDp().dp)
                         }
                     } else {
                         screen()
@@ -178,6 +204,41 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (settings.hasUsableSession()) begin()
+    }
+
+    private fun openBot(id: String) {
+        if (selectedBotId == id) {
+            closeBot(id)
+            return
+        }
+        selectedBotId?.let { closeBot(it) }
+        selectedBotId = id
+        stageRef?.attend(id)
+        if (::director.isInitialized) director.summon(id)
+        refreshBubble(id)
+    }
+
+    private fun closeBot(id: String) {
+        if (selectedBotId == id) selectedBotId = null
+        thinking -= id
+        stageRef?.release(id)
+        if (::director.isInitialized) director.dismiss(id)
+    }
+
+    private fun conversation(id: String) = conversations.getOrPut(id) { ConversationLog() }
+
+    private fun refreshBubble(id: String) {
+        val bot = bots.firstOrNull { it.id == id } ?: return
+        val log = conversations[id] ?: return
+        val history = log.history().joinToString("\n") { turn ->
+            (if (turn.fromUser) "You" else bot.name) + ": " + turn.text
+        }
+        stageRef?.showConversation(id, bot.name, id in thinking, history, log.userPartial, log.botPartial)
+    }
+
+    private fun handoffIfNamed(speakerId: String, text: String) {
+        val other = bots.firstOrNull { it.id != speakerId && text.contains(it.name, ignoreCase = true) } ?: return
+        stageRef?.handoff(speakerId, other.id)
     }
 
     private fun saveDebug() {
@@ -281,6 +342,7 @@ class MainActivity : ComponentActivity() {
             crew.mouth[botId] = level
             stageRef?.setMouth(botId, level)
         }
+        voice.spatialize = { botId, track -> stageRef?.spatialize(botId, track) }
         val frames = CameraXFrames()
         val meter = SceneChangeMeter()
         director = BotDirector(
@@ -291,6 +353,7 @@ class MainActivity : ComponentActivity() {
             voice = voice,
             companion = phoneNotifier(granted.notifications),
             io = Executors.newCachedThreadPool(),
+            talk = talk,
             medsReminder = { now ->
                 val schedule = MedicationSchedule(meds)
                 schedule.reminderLine(schedule.dueNow(now, emptyList()))
@@ -308,8 +371,19 @@ class MainActivity : ComponentActivity() {
         stageRef = stage
         spatial = stage != null
         seating = stage != null
-        stage?.onAvatarSelected = { id ->
-            selectedBotId = if (selectedBotId == id) null else id
+        stage?.let { xr ->
+            xr.onAvatarSelected = { id -> openBot(id) }
+            xr.onTalk = { id -> if (::director.isInitialized) director.summon(id) }
+            xr.onDone = { id ->
+                if (::director.isInitialized) director.dismiss(id)
+                thinking -= id
+            }
+            xr.onClose = { id -> closeBot(id) }
+            xr.onTyped = { id, text ->
+                thinking += id
+                if (::director.isInitialized) director.sendUserText(id, text)
+            }
+            xr.onSignOut = { signOut() }
         }
         if (granted.camera) attachCameras(this, this, frames, if (stage != null) meter else null)
         crew.onStateChanged = { id, state -> stage?.play(id, state) }
@@ -337,6 +411,7 @@ class MainActivity : ComponentActivity() {
         if (stage != null) lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 while (isActive) {
+                    stage.tickDesk()
                     director.onFrame(
                         SensorFrame(
                             now = LocalDateTime.now(),

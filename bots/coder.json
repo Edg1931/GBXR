@@ -28,5 +28,7 @@
       "wave"
     ],
     "bodyLanguage": "Focused, nerdy-funny builder"
-  }
+  },
+  "voicePitch": 0.95,
+  "voiceRate": 1.05
 }

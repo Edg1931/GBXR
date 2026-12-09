@@ -28,5 +28,7 @@
       "wave"
     ],
     "bodyLanguage": "Practical field producer"
-  }
+  },
+  "voicePitch": 0.92,
+  "voiceRate": 1.06
 }
