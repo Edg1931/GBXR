@@ -28,5 +28,7 @@
       "wave"
     ],
     "bodyLanguage": "Cozy, family-first friend"
-  }
+  },
+  "voicePitch": 1.02,
+  "voiceRate": 0.99
 }

@@ -28,5 +28,7 @@
       "wave"
     ],
     "bodyLanguage": "Gentle, patient, wise with seniors and families"
-  }
+  },
+  "voicePitch": 1.0,
+  "voiceRate": 1.0
 }

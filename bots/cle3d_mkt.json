@@ -28,5 +28,7 @@
       "wave"
     ],
     "bodyLanguage": "Futuristic and slick"
-  }
+  },
+  "voicePitch": 1.05,
+  "voiceRate": 0.97
 }

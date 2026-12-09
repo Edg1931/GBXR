@@ -28,5 +28,7 @@
       "wave"
     ],
     "bodyLanguage": "Chill, pixel-perfect creative"
-  }
+  },
+  "voicePitch": 0.95,
+  "voiceRate": 1.05
 }

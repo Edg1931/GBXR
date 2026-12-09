@@ -28,5 +28,7 @@
       "wave"
     ],
     "bodyLanguage": "Tidy, quick and kind"
-  }
+  },
+  "voicePitch": 0.94,
+  "voiceRate": 1.03
 }

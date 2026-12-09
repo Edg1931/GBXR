@@ -13,6 +13,8 @@ export const BotProfileSchema = z.object({
   name: z.string(),
   role: z.string(),
   voice: z.string(),
+  voicePitch: z.number().min(0.4).max(2).default(1),
+  voiceRate: z.number().min(0.4).max(2).default(1),
   personality: z.string(),
   instructions: z.string(),
   avatar: z.string(),

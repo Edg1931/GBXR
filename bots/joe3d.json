@@ -28,5 +28,7 @@
       "wave"
     ],
     "bodyLanguage": "Maker energy, hands-on"
-  }
+  },
+  "voicePitch": 0.88,
+  "voiceRate": 0.91
 }

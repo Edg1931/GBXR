@@ -28,5 +28,7 @@
       "wave"
     ],
     "bodyLanguage": "Showtime energy, photo-ready"
-  }
+  },
+  "voicePitch": 1.02,
+  "voiceRate": 0.99
 }

@@ -28,5 +28,7 @@
       "wave"
     ],
     "bodyLanguage": "Warm keep-in-touch guy"
-  }
+  },
+  "voicePitch": 0.85,
+  "voiceRate": 0.92
 }

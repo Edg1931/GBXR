@@ -28,5 +28,7 @@
       "wave"
     ],
     "bodyLanguage": "Bold, bubbly brand champion"
-  }
+  },
+  "voicePitch": 1.15,
+  "voiceRate": 1.06
 }

@@ -28,5 +28,7 @@
       "wave"
     ],
     "bodyLanguage": "Friendly easygoing tour guide"
-  }
+  },
+  "voicePitch": 0.89,
+  "voiceRate": 1.07
 }
