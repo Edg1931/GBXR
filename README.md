@@ -6,24 +6,7 @@ plain phone or tablet. Bots sit on your desk or at a spot in your home, wake
 up when you come over, look at what's in front of you, talk with you in their
 own voice, and take on work in the background.
 
-It's built for two audiences that share one engine:
-
-- **Senior care**: bots that live where the task happens:
-  - Pantry on the fridge
-  - Pip by the pill organizer
-  - Walter at the front door
-  - Sentry the scam guard at the mail table
-  - Scout the object finder
-  - Rose the story-keeping companion
-  - Coach Max for balance exercise
-
-  Family members see a daily summary and alerts, limited to what the senior
-  chooses to share.
-- **Everyone**: a desk crew you can talk to and delegate work to: Chief the
-  team leader, Nova the nerdy researcher, and Juno the executive secretary.
-  Tell Chief a goal and it hands assignments to the others. You watch them get
-  to work on your desk, each teammate reports its piece, and Chief sums up when
-  the whole team is done.
+The crew is Eddie's team of 24. Jack (id `chief`) is Chief of Staff and hands work to the others. The rest are Maggie, Clair Toclose, Lisa Listwell, Bobby Buysmart, Addie Minh, Mark Eter, Stan Datsun, Penny Pincher, Eve Partyplanner, Reggie Hirewell, Mandy, Wes, CLE3D Marketing, CLE3D Ops, Coder, Joe 3D, Database, Caller, Clapbot, Personal Life, GiftGiver, Invention, and Dr Eggbot. Tell Jack a goal and he assigns it. Each teammate reports back, and Jack sums up when the work is done.
 
 Every bot has a look that matches its personality (outfit, colors, props,
 signature moves). See [docs/CHARACTERS.md](docs/CHARACTERS.md) for the crew and

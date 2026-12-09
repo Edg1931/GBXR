@@ -2,11 +2,9 @@ package com.gbxr.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
@@ -18,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gbxr.app.data.DebugDraft
@@ -44,7 +43,7 @@ fun CompanionScreen(
     onSaveDebug: (() -> Unit)? = null,
 ) {
     LazyColumn(
-        modifier = Modifier.padding(16.dp),
+        modifier = Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         items(notices) { note ->
@@ -54,28 +53,34 @@ fun CompanionScreen(
             val state = crew.states[bot.id] ?: BotState.IDLE
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(20.dp)) {
-                    Text(bot.name, fontSize = 28.sp, style = MaterialTheme.typography.headlineMedium)
+                    Text(
+                        bot.name,
+                        fontSize = 28.sp,
+                        style = MaterialTheme.typography.headlineMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     val look = bot.appearance
                     if (look != null) {
-                        Text(look.archetype, fontSize = 18.sp, color = accentOf(bot))
+                        Text(look.archetype, fontSize = 18.sp, color = accentOf(bot), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    Text(bot.role, fontSize = 18.sp)
+                    Text(bot.role, fontSize = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(statusLabel(state), fontSize = 18.sp, modifier = Modifier.padding(top = 4.dp))
                     crew.captions[bot.id]?.let {
                         Text("“$it”", fontSize = 22.sp, modifier = Modifier.padding(top = 12.dp))
                     }
-                    Row(Modifier.padding(top = 16.dp)) {
-                        Button(onClick = { onTalk(bot.id) }) { Text("Talk to ${bot.name}", fontSize = 20.sp) }
-                        Spacer(Modifier.width(12.dp))
+                    Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { onTalk(bot.id) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Talk to ${bot.name}", fontSize = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                         val placement = bot.placement
                         if (onPlace != null && placement != null) {
-                            OutlinedButton(onClick = { onPlace(bot.id) }) {
-                                Text("Place on ${placement.anchorLabel.lowercase()}", fontSize = 18.sp)
+                            OutlinedButton(onClick = { onPlace(bot.id) }, modifier = Modifier.fillMaxWidth()) {
+                                Text("Place on ${placement.anchorLabel.lowercase()}", fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            Spacer(Modifier.width(12.dp))
                         }
                         if (state != BotState.IDLE && state != BotState.SLEEPING) {
-                            OutlinedButton(onClick = { onDone(bot.id) }) { Text("Done", fontSize = 20.sp) }
+                            OutlinedButton(onClick = { onDone(bot.id) }, modifier = Modifier.fillMaxWidth()) { Text("Done", fontSize = 20.sp) }
                         }
                     }
                 }

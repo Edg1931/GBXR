@@ -24,8 +24,8 @@ export async function checkMissedDoses(d: Deps): Promise<number> {
   return raised;
 }
 
-/** Nightly: check watched products and let the grocery bot mention new sales. */
-export async function checkPriceWatches(d: Deps, botId = "pantry"): Promise<number> {
+/** Nightly: check watched products and let Penny mention new sales. */
+export async function checkPriceWatches(d: Deps, botId = "penny"): Promise<number> {
   let found = 0;
   for (const user of await d.store.listUsers()) {
     if (!user.krogerLocationId) continue;

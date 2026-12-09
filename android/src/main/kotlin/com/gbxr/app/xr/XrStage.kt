@@ -172,7 +172,8 @@ class XrStage(private val activity: ComponentActivity) {
     }
 
     private suspend fun loadAvatar(bot: BotProfile, anchor: Anchor) {
-        val model = GltfModel.create(session, Paths.get("avatars", bot.avatar))
+        val file = avatarFile(bot)
+        val model = GltfModel.create(session, Paths.get("avatars", file))
         val entity = GltfModelEntity.create(session, model)
         entity.parent = AnchorSpace.create(session, anchor) // follows the anchor in the room
         entity.setScale(0.15f) // desk-sized companions
@@ -180,6 +181,15 @@ class XrStage(private val activity: ComponentActivity) {
         // black cloth render faint or disappear. Prefer light colors on the model.
         avatars[bot.id] = entity
         play(bot.id, BotState.IDLE)
+    }
+
+    /** Named model when it is in assets; otherwise the shared stand-in. */
+    private fun avatarFile(bot: BotProfile): String {
+        val named = "avatars/${bot.avatar}"
+        val present = runCatching { activity.assets.open(named).close() }.isSuccess
+        if (present) return bot.avatar
+        Log.w(TAG, "No avatar file $named for ${bot.id}; using placeholder.glb")
+        return "placeholder.glb"
     }
 
     /**

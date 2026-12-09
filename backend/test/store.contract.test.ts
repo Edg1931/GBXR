@@ -63,7 +63,7 @@ describe.each(stores)("%s", (_name, make) => {
     const u = await user();
     const id = randomUUID();
     const mission = randomUUID();
-    const t = { id, userId: u, botId: "nova", title: "Hotels", details: "", status: "queued" as const, missionId: mission, assignedBy: "chief", createdAt: "2026-11-24T10:00:00.000Z", updatedAt: "2026-11-24T10:00:00.000Z" };
+    const t = { id, userId: u, botId: "maggie", title: "Hotels", details: "", status: "queued" as const, missionId: mission, assignedBy: "chief", createdAt: "2026-11-24T10:00:00.000Z", updatedAt: "2026-11-24T10:00:00.000Z" };
     await s.putTask(t);
     await s.putTask({ ...t, status: "done", result: "3 options", updatedAt: "2026-11-24T10:01:00.000Z" });
     const [got] = await s.listTasks(u);
@@ -115,8 +115,8 @@ describe.each(stores)("%s", (_name, make) => {
     expect(await s.alertsForSenior(u)).toHaveLength(1);
 
     const taskId = randomUUID();
-    await s.notify({ userId: u, botId: "nova", text: "one", at: "2026-11-24T10:00:00.000Z", taskId });
-    await s.notify({ userId: u, botId: "pantry", text: "two", at: "2026-11-24T10:01:00.000Z" });
+    await s.notify({ userId: u, botId: "maggie", text: "one", at: "2026-11-24T10:00:00.000Z", taskId });
+    await s.notify({ userId: u, botId: "penny", text: "two", at: "2026-11-24T10:01:00.000Z" });
     const notes = await s.takeNotifications(u);
     expect(notes.map((n) => n.text)).toEqual(["one", "two"]);
     expect(notes[0]?.taskId).toBe(taskId);

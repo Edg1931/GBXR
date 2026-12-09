@@ -22,8 +22,8 @@ class PlaceBotEngineTest {
     private val t0 = LocalDateTime.of(2026, 11, 24, 12, 0)
 
     private fun bot(vararg triggers: TriggerSpec, cooldown: Int = 300) = BotProfile(
-        id = "pantry", name = "Pantry", role = "grocery", voice = "eve", personality = "", instructions = "",
-        avatar = "pantry.glb", placement = Placement("Fridge door", triggers.toList(), cooldownSeconds = cooldown),
+        id = "bobby", name = "Bobby Buysmart", role = "tours", voice = "leo", personality = "", instructions = "",
+        avatar = "bobby.glb", placement = Placement("Fridge door", triggers.toList(), cooldownSeconds = cooldown),
     )
 
     private fun frame(ms: Long, gaze: Vec3 = towardFridge, change: Float = 0f, worn: Boolean = true, now: LocalDateTime = t0) =
@@ -98,7 +98,7 @@ class PlaceBotEngineTest {
         val dir = generateSequence(File("").absoluteFile) { it.parentFile }
             .map { File(it, "bots") }.first { it.isDirectory }
         val files = dir.listFiles { f -> f.extension == "json" }!!.toList()
-        assertTrue(files.size >= 8, "expected the bot roster, found ${files.size}")
+        assertEquals(24, files.size, "expected the bot roster, found ${files.size}")
         for (f in files) {
             val bot = BotProfile.parse(f.readText())
             assertEquals(f.nameWithoutExtension, bot.id, "file name must match id")
