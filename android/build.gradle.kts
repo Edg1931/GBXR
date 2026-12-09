@@ -27,8 +27,8 @@ android {
         applicationId = "com.gbxr.app"
         minSdk = 34
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         // Production host. gradle.properties sets the same URL; -Pgbxr.backendUrl
         // overrides it. 10.0.2.2 was emulator-only and is not allowed by the
         // debug cleartext rule. Loopback still works from the debug settings screen.

@@ -77,6 +77,10 @@ class MainActivity : ComponentActivity() {
     private var draft by mutableStateOf(DebugDraft("", "", "", "", "700", "800"))
     private var plan by mutableStateOf(startupPlan(emptySet()))
     private var spatial by mutableStateOf(false)
+    private var crewOnDesk by mutableStateOf(false)
+    private var seating by mutableStateOf(false)
+    private var selectedBotId by mutableStateOf<String?>(null)
+    private var missingAvatarIds by mutableStateOf<Set<String>>(emptySet())
 
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
         lifecycleScope.launch {
@@ -116,31 +120,57 @@ class MainActivity : ComponentActivity() {
                         onPassword = { password = it },
                     )
                 } else {
+                    val waitingForFigures = spatial && (crewOnDesk || seating)
+                    val shown = if (waitingForFigures) {
+                        bots.filter { it.id == selectedBotId || it.id in missingAvatarIds }
+                    } else {
+                        bots
+                    }
                     val screen = @androidx.compose.runtime.Composable {
                         CompanionScreen(
-                            bots = bots,
+                            bots = shown,
                             crew = crew,
                             onTalk = { id -> if (::director.isInitialized) director.summon(id) },
-                            onDone = { id -> if (::director.isInitialized) director.dismiss(id) },
-                            onPlace = stageRef?.let { stage ->
-                                { botId: String ->
-                                    lifecycleScope.launch {
-                                        if (::director.isInitialized) {
-                                            stage.placeInFront(bots.first { it.id == botId })?.let { director.placeBot(botId, it) }
+                            onDone = { id ->
+                                if (::director.isInitialized) director.dismiss(id)
+                                if (selectedBotId == id) selectedBotId = null
+                            },
+                            onClose = if (waitingForFigures && selectedBotId != null) {
+                                { selectedBotId = null }
+                            } else {
+                                null
+                            },
+                            onPlace = if (waitingForFigures) {
+                                null
+                            } else {
+                                stageRef?.let { stage ->
+                                    { botId: String ->
+                                        lifecycleScope.launch {
+                                            if (::director.isInitialized) {
+                                                stage.placeInFront(bots.first { it.id == botId })?.let { director.placeBot(botId, it) }
+                                            }
                                         }
+                                        Unit
                                     }
-                                    Unit
                                 }
                             },
-                            notices = notices(plan, spatial),
+                            notices = if (shown.size <= 1 && waitingForFigures) emptyList() else notices(plan, spatial),
                             onSignOut = { signOut() },
-                            debugDraft = if (BuildConfig.DEBUG) draft else null,
+                            debugDraft = if (BuildConfig.DEBUG && !waitingForFigures) draft else null,
                             onDebugChange = if (BuildConfig.DEBUG) ({ draft = it }) else null,
                             onSaveDebug = if (BuildConfig.DEBUG) ({ saveDebug() }) else null,
                         )
                     }
                     if (spatial && stageRef != null) {
-                        XrPanel(screen, width = settings.panelWidthDp().dp, height = settings.panelHeightDp().dp)
+                        val signOutOnly = crewOnDesk && !seating && shown.isEmpty()
+                        if (shown.isNotEmpty() || signOutOnly) {
+                            val compact = waitingForFigures
+                            XrPanel(
+                                screen,
+                                width = if (signOutOnly) 280.dp else if (compact) 520.dp else settings.panelWidthDp().dp,
+                                height = if (signOutOnly) 160.dp else if (compact) 520.dp else settings.panelHeightDp().dp,
+                            )
+                        }
                     } else {
                         screen()
                     }
@@ -277,6 +307,10 @@ class MainActivity : ComponentActivity() {
         }
         stageRef = stage
         spatial = stage != null
+        seating = stage != null
+        stage?.onAvatarSelected = { id ->
+            selectedBotId = if (selectedBotId == id) null else id
+        }
         if (granted.camera) attachCameras(this, this, frames, if (stage != null) meter else null)
         crew.onStateChanged = { id, state -> stage?.play(id, state) }
 
@@ -290,6 +324,13 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             meds = withContext(Dispatchers.IO) { runCatching { backend.medications() }.getOrDefault(emptyList()) }
             stage?.restore(bots.associateBy { it.id })?.forEach { (botId, anchorId) -> director.placeBot(botId, anchorId) }
+            val seated = stage?.seatCrew(bots)
+            crewOnDesk = seated?.placed == true
+            missingAvatarIds = seated?.failedIds.orEmpty()
+            seating = false
+            if (stage != null && seated?.placed != true) {
+                android.util.Log.e("GBXR", "Avatar seating failed; showing the flat crew list")
+            }
         }
 
         // ~10 Hz sensor loop while the app is in front of the wearer.
