@@ -55,6 +55,9 @@ import kotlinx.coroutines.withContext
  *  - load each bot's glTF avatar and play the animation for its state
  *  - report head position/direction and anchor positions for the place-bot engine
  */
+/** [placed] is true when at least one figure is on the desk. [failedIds] still need a card. */
+data class CrewSeatResult(val placed: Boolean, val failedIds: Set<String>)
+
 @OptIn(ExperimentalGltfAnimationApi::class)
 class XrStage(private val activity: ComponentActivity) {
     private lateinit var session: Session
@@ -136,32 +139,38 @@ class XrStage(private val activity: ComponentActivity) {
     /**
      * Stand every bot that is not already on an anchor, in two rows on a
      * horizontal plane in front of the wearer. A virtual desk is used when no
-     * plane is tracking. Returns false when the anchor or every model fails.
+     * plane is tracking. [CrewSeatResult.placed] is false when the anchor or
+     * every model fails. [CrewSeatResult.failedIds] are bots with no figure,
+     * so the activity can still open them from a card.
      */
-    suspend fun seatCrew(bots: List<BotProfile>): Boolean {
+    suspend fun seatCrew(bots: List<BotProfile>): CrewSeatResult {
         val pending = bots.filter { it.id !in avatars }.sortedBy { it.name }
-        if (pending.isEmpty()) return avatars.isNotEmpty()
+        if (pending.isEmpty()) return CrewSeatResult(avatars.isNotEmpty(), emptySet())
         val head = runCatching { ArDevice.getInstance(session).state.value.devicePose }.getOrElse {
             Log.e(TAG, "Plane detection failed: no head pose (${it.javaClass.simpleName}: ${it.message})")
-            return false
+            return CrewSeatResult(false, pending.map { it.id }.toSet())
         }
         val forward = forwardOf(head)
         val (pose, source) = deskPose(head, forward)
         val anchor = (Anchor.create(session, pose) as? AnchorCreateSuccess)?.anchor
         if (anchor == null) {
             Log.e(TAG, "Avatar seating failed: could not create a desk anchor ($source)")
-            return false
+            return CrewSeatResult(false, pending.map { it.id }.toSet())
         }
         val space = AnchorSpace.create(session, anchor)
         val seats = CrewLayout.seatOffsets(pending.size)
-        var loaded = 0
+        val failed = mutableSetOf<String>()
         pending.forEachIndexed { index, bot ->
             val seat = seats[index]
             val local = Pose(Vector3(seat.x, seat.y, seat.z), Quaternion.Identity)
-            if (attachAvatar(bot, space, local)) loaded++
+            if (!attachAvatar(bot, space, local)) failed += bot.id
         }
+        val loaded = pending.size - failed.size
         Log.i(TAG, "Seated $loaded of ${pending.size} avatars on $source")
-        return loaded > 0
+        if (failed.isNotEmpty()) {
+            Log.w(TAG, "Avatar load left these bots on the card list: ${failed.joinToString()}")
+        }
+        return CrewSeatResult(loaded > 0, failed)
     }
 
     /** Put a bot on the surface the wearer is looking at. Returns the new anchor id. */

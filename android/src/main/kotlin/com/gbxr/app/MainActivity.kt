@@ -80,6 +80,7 @@ class MainActivity : ComponentActivity() {
     private var crewOnDesk by mutableStateOf(false)
     private var seating by mutableStateOf(false)
     private var selectedBotId by mutableStateOf<String?>(null)
+    private var missingAvatarIds by mutableStateOf<Set<String>>(emptySet())
 
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
         lifecycleScope.launch {
@@ -121,7 +122,7 @@ class MainActivity : ComponentActivity() {
                 } else {
                     val waitingForFigures = spatial && (crewOnDesk || seating)
                     val shown = if (waitingForFigures) {
-                        bots.filter { it.id == selectedBotId }
+                        bots.filter { it.id == selectedBotId || it.id in missingAvatarIds }
                     } else {
                         bots
                     }
@@ -134,7 +135,7 @@ class MainActivity : ComponentActivity() {
                                 if (::director.isInitialized) director.dismiss(id)
                                 if (selectedBotId == id) selectedBotId = null
                             },
-                            onClose = if (waitingForFigures && shown.size == 1) {
+                            onClose = if (waitingForFigures && selectedBotId != null) {
                                 { selectedBotId = null }
                             } else {
                                 null
@@ -154,19 +155,20 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                             notices = if (shown.size <= 1 && waitingForFigures) emptyList() else notices(plan, spatial),
-                            onSignOut = if (waitingForFigures) null else ({ signOut() }),
+                            onSignOut = { signOut() },
                             debugDraft = if (BuildConfig.DEBUG && !waitingForFigures) draft else null,
                             onDebugChange = if (BuildConfig.DEBUG) ({ draft = it }) else null,
                             onSaveDebug = if (BuildConfig.DEBUG) ({ saveDebug() }) else null,
                         )
                     }
                     if (spatial && stageRef != null) {
-                        if (shown.isNotEmpty()) {
+                        val signOutOnly = crewOnDesk && !seating && shown.isEmpty()
+                        if (shown.isNotEmpty() || signOutOnly) {
                             val compact = waitingForFigures
                             XrPanel(
                                 screen,
-                                width = if (compact) 520.dp else settings.panelWidthDp().dp,
-                                height = if (compact) 420.dp else settings.panelHeightDp().dp,
+                                width = if (signOutOnly) 280.dp else if (compact) 520.dp else settings.panelWidthDp().dp,
+                                height = if (signOutOnly) 160.dp else if (compact) 520.dp else settings.panelHeightDp().dp,
                             )
                         }
                     } else {
@@ -322,10 +324,11 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             meds = withContext(Dispatchers.IO) { runCatching { backend.medications() }.getOrDefault(emptyList()) }
             stage?.restore(bots.associateBy { it.id })?.forEach { (botId, anchorId) -> director.placeBot(botId, anchorId) }
-            val seated = stage?.seatCrew(bots) == true
-            crewOnDesk = seated
+            val seated = stage?.seatCrew(bots)
+            crewOnDesk = seated?.placed == true
+            missingAvatarIds = seated?.failedIds.orEmpty()
             seating = false
-            if (stage != null && !seated) {
+            if (stage != null && seated?.placed != true) {
                 android.util.Log.e("GBXR", "Avatar seating failed; showing the flat crew list")
             }
         }
