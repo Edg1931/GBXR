@@ -108,6 +108,26 @@ class DeskLife(
         mover.bubbleUntil = nowMillis + 4_000L
     }
 
+    /**
+     * Send [id] back to its own desk and keep it working there for [workMillis].
+     * Used by the (simulated) handoff ritual.
+     */
+    fun focus(id: String, nowMillis: Long, workMillis: Long) {
+        val actor = byId[id] ?: return
+        if (actor.activity == DeskActivity.ATTENDING) return
+        focusUntil[id] = nowMillis + workMillis
+        if (distance(actor.x, actor.z, actor.homeX, actor.homeZ) < 0.07f) {
+            actor.activity = DeskActivity.WORK
+            actor.yaw = 0f
+            actor.bubble = null
+            actor.untilMillis = nowMillis + workMillis
+        } else {
+            returnHome(actor, nowMillis)
+        }
+    }
+
+    private val focusUntil = mutableMapOf<String, Long>()
+
     /** A purposeful trip, used by the routine and by tests. */
     fun sendTo(id: String, place: String, nowMillis: Long) {
         val actor = byId[id] ?: return
@@ -160,7 +180,7 @@ class DeskLife(
                 actor.activity = DeskActivity.WORK
                 actor.yaw = 0f
                 actor.bubble = null
-                actor.untilMillis = nowMillis + 8_000L + random.nextLong(12_000L)
+                actor.untilMillis = maxOf(nowMillis + 8_000L + random.nextLong(12_000L), focusUntil.remove(actor.id) ?: 0L)
             }
             else -> pickTrip(actor, nowMillis)
         }

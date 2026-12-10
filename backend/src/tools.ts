@@ -1,3 +1,4 @@
+import { describeProject, projectBoard } from "./projects.js";
 import { z } from "zod";
 import type { BotProfile } from "./bots.js";
 import { type Ctx, HttpError, raiseAlert } from "./context.js";
@@ -65,6 +66,41 @@ async function reportMissionIfDone(ctx: Ctx, missionId: string, leaderId: string
 }
 
 export const TOOLS = {
+  get_project_status: tool({
+    description:
+      "Live status of Eddie's projects (Relens, Digital Streets, Real-Estate-CRM, GBXR, Family Locker): open pull requests, latest CI result, last commit. Always call this before answering any question about project status; never answer from memory.",
+    args: z.object({ project: z.string().optional() }),
+    parameters: obj({ project: str("Optional project name, e.g. 'Relens'. Omit for all projects.") }),
+    async run(ctx, a) {
+      const board = await projectBoard({ token: ctx.githubToken, fetch: ctx.fetch, now: ctx.now });
+      const want = a.project?.toLowerCase().replace(/[^a-z0-9]/g, "");
+      const rows = want
+        ? board.projects.filter((p) => p.name.toLowerCase().replace(/[^a-z0-9]/g, "").includes(want) || p.id.replace(/-/g, "").includes(want))
+        : board.projects;
+      if (!rows.length) return { error: `No project matches "${a.project}".`, projects: board.projects.map((p) => p.name) };
+      return {
+        source: board.source,
+        asOf: board.updatedAt,
+        summary: rows.map(describeProject).join(" "),
+        projects: rows.map((p) => ({ name: p.name, openPrs: p.openPrs, ci: p.ci, lastCommitAt: p.lastCommitAt, lastCommit: p.lastCommit, prTitles: p.prTitles })),
+      };
+    },
+  }),
+
+  delegate_task: tool({
+    description:
+      "Leader only. VISUAL DEMO: show a handoff in the headset office (Jack hands a task card to a teammate, who goes to their desk and shows simulated progress). Does not message or start any real bot or task.",
+    args: z.object({ bot: z.string().min(1), task: z.string().min(1) }),
+    parameters: obj({ bot: str("Teammate id or name, e.g. 'lisa' or 'Lisa Listwell'"), task: str("Short task, in the user's words") }, ["bot", "task"]),
+    async run(ctx, a) {
+      // SIMULATED: nothing is sent anywhere. The headset plays the handoff animation from the tool call itself.
+      const key = a.bot.toLowerCase();
+      const worker = ctx.bots.get(key) ?? [...ctx.bots.values()].find((b) => b.name.toLowerCase().includes(key));
+      if (!worker) return { error: `No teammate named ${a.bot}.` };
+      return { simulated: true, botId: worker.id, botName: worker.name, task: a.task, note: "Visual demo only. Tell the user it's shown in the office; no real bot was messaged." };
+    },
+  }),
+
   delegate_to_bot: tool({
     description: "Leader only: hand out assignments to teammates. Each teammate works on its piece and reports back; you get a summary when all are done.",
     args: z.object({

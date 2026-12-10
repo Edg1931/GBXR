@@ -27,6 +27,7 @@ export function createApp(cfg: Config, background: Deps["background"]) {
     now: () => new Date(),
     newId: randomUUID,
     background,
+    githubToken: cfg.githubToken,
   };
   return { deps, app: buildServer(deps, createAuthenticator(cfg), { cronSecret: cfg.cronSecret }) };
 }

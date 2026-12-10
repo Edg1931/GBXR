@@ -115,6 +115,35 @@ class GbxrBackend(
     override fun notifications(): List<BotNotification> =
         json.decodeFromString(ListSerializer(BotNotification.serializer()), get("/v1/notifications"))
 
+    /** The office project board (live from GitHub when the server has a token, else a snapshot). */
+    fun projects(): com.gbxr.core.office.ProjectBoard = com.gbxr.core.office.ProjectBoard.parse(get("/v1/projects"))
+
+    /** Where the wearer left off, or null. */
+    fun getLeftOff(): com.gbxr.core.office.LeftOff? =
+        get("/v1/memory/left-off").trim().takeUnless { it == "null" || it.isEmpty() }
+            ?.let { com.gbxr.core.office.LeftOff.decode(it) }
+
+    fun putLeftOff(botId: String, note: String) {
+        send("PUT", "/v1/memory/left-off", buildJsonObject { put("botId", botId); put("note", note) })
+    }
+
+    fun clearLeftOff() {
+        send("DELETE", "/v1/memory/left-off", null)
+    }
+
+    private fun send(method: String, path: String, body: JsonObject?): String {
+        val request = Request.Builder()
+            .url(baseUrl + path)
+            .header("Authorization", "Bearer ${authToken()}")
+            .method(method, body?.toString()?.toRequestBody(jsonType))
+            .build()
+        http.newCall(request).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw BackendException(resp.code, "$method $path failed: ${resp.code}")
+            return text
+        }
+    }
+
     private fun get(path: String): String {
         val request = Request.Builder()
             .url(baseUrl + path)

@@ -5,6 +5,7 @@ import type {
   CareScope,
   CareShare,
   DoseLog,
+  LeftOff,
   Medication,
   Notification,
   PantryItem,
@@ -245,6 +246,21 @@ export class PgStore implements Store {
   async claimOnce(key: string) {
     const rows = await this.sql`insert into claims (key) values (${key}) on conflict do nothing returning key`;
     return rows.length > 0;
+  }
+
+  async getLeftOff(userId: string) {
+    const [r] = await this.sql`select * from left_off where user_id = ${userId}`;
+    return r ? { userId: r.user_id, botId: r.bot_id, note: r.note, updatedAt: this.iso(r.updated_at)! } : undefined;
+  }
+
+  async putLeftOff(l: LeftOff) {
+    await this.sql`
+      insert into left_off (user_id, bot_id, note, updated_at) values (${l.userId}, ${l.botId}, ${l.note}, ${l.updatedAt})
+      on conflict (user_id) do update set bot_id = excluded.bot_id, note = excluded.note, updated_at = excluded.updated_at`;
+  }
+
+  async clearLeftOff(userId: string) {
+    await this.sql`delete from left_off where user_id = ${userId}`;
   }
 
   /** Deletes and returns in one statement, so two devices never get the same notification. */

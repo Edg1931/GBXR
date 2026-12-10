@@ -1,0 +1,51 @@
+{
+  "source": "snapshot",
+  "updatedAt": "2026-12-10T21:58:32Z",
+  "projects": [
+    {
+      "id": "relens",
+      "name": "Relens",
+      "repo": "Edg1931/ReLens",
+      "branch": "main",
+      "openPrs": 0,
+      "ci": "success",
+      "lastCommitAt": "2026-12-10T14:44:39Z"
+    },
+    {
+      "id": "digital-streets",
+      "name": "Digital Streets",
+      "repo": "Edg1931/Digital-Streets",
+      "branch": "claude/digital-streets-vr-platform-EAKKf",
+      "openPrs": 1,
+      "ci": "none",
+      "lastCommitAt": "2026-12-10T16:03:53Z"
+    },
+    {
+      "id": "real-estate-crm",
+      "name": "Real-Estate-CRM",
+      "repo": "Edg1931/Real-Estate-CRM",
+      "branch": "claude/ai-crm-real-estate-Jy2uL",
+      "openPrs": 4,
+      "ci": "none",
+      "lastCommitAt": "2026-12-10T16:21:08Z"
+    },
+    {
+      "id": "gbxr",
+      "name": "GBXR",
+      "repo": "Edg1931/GBXR",
+      "branch": "main",
+      "openPrs": 1,
+      "ci": "success",
+      "lastCommitAt": "2026-12-09T11:42:15Z"
+    },
+    {
+      "id": "family-locker",
+      "name": "Family Locker",
+      "repo": "Edg1931/healthcare-ai",
+      "branch": "main",
+      "openPrs": 5,
+      "ci": "success",
+      "lastCommitAt": "2026-12-10T16:00:09Z"
+    }
+  ]
+}

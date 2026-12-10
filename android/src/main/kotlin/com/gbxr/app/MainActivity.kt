@@ -43,6 +43,9 @@ import com.gbxr.core.director.CompanionNotifier
 import com.gbxr.core.director.TalkSurface
 import com.gbxr.core.model.BotProfile
 import com.gbxr.core.place.ConversationLog
+import com.gbxr.core.office.HandoffRitual
+import com.gbxr.core.office.LeftOff
+import com.gbxr.core.office.ProjectBoard
 import com.gbxr.core.place.SensorFrame
 import com.gbxr.core.place.Vec3
 import com.gbxr.core.runtime.StartupPlan
@@ -106,6 +109,7 @@ class MainActivity : ComponentActivity() {
                 if (!partial) {
                     thinking -= botId
                     handoffIfNamed(botId, text)
+                    rememberSpot(botId)
                 }
                 refreshBubble(botId)
             }
@@ -123,6 +127,95 @@ class MainActivity : ComponentActivity() {
             android.util.Log.w("GBXR", "No realtime audio for $botId; using on-device TTS")
             deviceVoice.speak(bot.name, bot.voice, bot.voicePitch, bot.voiceRate, text)
         }
+        // VISUAL DEMO ONLY: Jack's delegate_task plays the ritual; no real bot is messaged.
+        override fun onHandoff(fromBotId: String, toBotId: String, task: String) {
+            runOnUiThread { playHandoff(fromBotId, toBotId, task) }
+        }
+    }
+
+    // ---- Spatial memory: last bot + a short "left off" note -------------------------------
+
+    private val memoryPrefs by lazy { getSharedPreferences("gbxr_memory", MODE_PRIVATE) }
+
+    private fun rememberSpot(botId: String) {
+        val bot = bots.firstOrNull { it.id == botId } ?: return
+        val previous = LeftOff.decode(memoryPrefs.getString(LEFT_OFF_KEY, null))
+        val note = LeftOff.noteFrom(conversation(botId).history(), bot.name)
+            .ifBlank { previous?.takeIf { it.botId == botId }?.note.orEmpty() }
+        val spot = LeftOff(botId, note, java.time.Instant.now().toString())
+        memoryPrefs.edit().putString(LEFT_OFF_KEY, spot.encode()).apply()
+        lifecycleScope.launch(Dispatchers.IO) {
+            // Optional: the backend copy needs the left_off migration; errors keep the local copy.
+            runCatching { backend.putLeftOff(botId, note) }
+                .onFailure { android.util.Log.w("GBXR", "Left-off backend save skipped: ${it.javaClass.simpleName}") }
+        }
+    }
+
+    private fun forgetSpot() {
+        memoryPrefs.edit().remove(LEFT_OFF_KEY).apply()
+        lifecycleScope.launch(Dispatchers.IO) { runCatching { backend.clearLeftOff() } }
+        selectedBotId?.let { id ->
+            voiceStatus[id] = "Forgot where you left off."
+            refreshBubble(id)
+        }
+        android.util.Log.i("GBXR", "Left-off spot cleared")
+    }
+
+    /** After the office is seated: face the last bot and show where you left off. */
+    private suspend fun restoreSpot() {
+        val local = LeftOff.decode(memoryPrefs.getString(LEFT_OFF_KEY, null))
+        val remote = withContext(Dispatchers.IO) { runCatching { backend.getLeftOff() }.getOrNull() }
+        val spot = LeftOff.newest(local, remote) ?: return
+        val bot = bots.firstOrNull { it.id == spot.botId } ?: return
+        if (stageRef?.hasAvatar(bot.id) != true) return
+        openBot(bot.id)
+        voiceStatus[bot.id] = LeftOff.greeting(spot, bot)
+        refreshBubble(bot.id)
+    }
+
+    // ---- Project board ----------------------------------------------------------------------
+
+    @Volatile private var board: ProjectBoard? = null
+
+    private fun bundledBoard(): ProjectBoard? =
+        runCatching { assets.open("projects.json").bufferedReader().use { ProjectBoard.parse(it.readText()) } }.getOrNull()
+
+    private fun loadBoard(openPanel: Boolean) {
+        if (openPanel) stageRef?.showProjects(board)
+        lifecycleScope.launch {
+            var note = ""
+            val fresh = withContext(Dispatchers.IO) {
+                runCatching { backend.projects() }.getOrElse {
+                    android.util.Log.w("GBXR", "Project board fetch failed: ${it.javaClass.simpleName}")
+                    note = "offline copy"
+                    bundledBoard()
+                }
+            }
+            if (fresh != null) {
+                board = fresh
+                stageRef?.showBoardSummary(fresh)
+            }
+            if (openPanel) stageRef?.showProjects(fresh, if (fresh == null) "Could not load projects." else note)
+        }
+    }
+
+    // ---- Handoff ritual (VISUAL DEMO ONLY: simulated progress, no real bot is messaged) ------
+
+    private fun playHandoff(fromBotId: String, toBotId: String, task: String) {
+        val to = bots.firstOrNull { it.id == toBotId } ?: return
+        val from = bots.firstOrNull { it.id == fromBotId } ?: return
+        val ritual = HandoffRitual(from.id, to.id, to.name, task.ifBlank { "the task" })
+        voiceStatus[from.id] = ritual.announcement + " (demo)"
+        refreshBubble(from.id)
+        stageRef?.startHandoff(ritual)
+    }
+
+    /** Debug chip: Jack hands a pretend task to a random seated teammate. Simulated only. */
+    private fun demoHandoff() {
+        val stage = stageRef ?: return
+        val jack = bots.firstOrNull { it.id == "chief" } ?: return
+        val target = bots.filter { it.id != jack.id && stage.hasAvatar(it.id) }.randomOrNull() ?: return
+        playHandoff(jack.id, target.id, "Demo: pull this week's numbers")
     }
 
     private var voiceConnector: AndroidVoiceConnector? = null
@@ -238,6 +331,7 @@ class MainActivity : ComponentActivity() {
         selectedBotId?.let { closeBot(it) }
         selectedBotId = id
         stageRef?.attend(id)
+        rememberSpot(id)
         if (::director.isInitialized) director.summon(id)
         refreshBubble(id)
     }
@@ -420,6 +514,9 @@ class MainActivity : ComponentActivity() {
                 if (::director.isInitialized) director.sendUserText(id, text, earlier)
             }
             xr.onSignOut = { signOut() }
+            xr.onProjects = { loadBoard(openPanel = true) }
+            xr.onForgetSpot = { forgetSpot() }
+            xr.onDemoHandoff = { demoHandoff() }
         }
         if (granted.camera) attachCameras(this, this, frames, if (stage != null) meter else null)
         crew.onStateChanged = { id, state -> stage?.play(id, state) }
@@ -441,6 +538,10 @@ class MainActivity : ComponentActivity() {
             if (stage != null && (seated?.placed != true || seated.failedIds.isNotEmpty())) {
                 android.util.Log.e("GBXR", "Avatar seating incomplete; showing the crew list for ${seated?.failedIds?.joinToString().orEmpty().ifEmpty { "every bot" }}")
                 stage.showActivityWindow()
+            }
+            if (stage != null && seated?.placed == true) {
+                loadBoard(openPanel = false)
+                restoreSpot()
             }
         }
 
@@ -527,5 +628,9 @@ class MainActivity : ComponentActivity() {
                     .build(),
             )
         }
+    }
+
+    private companion object {
+        const val LEFT_OFF_KEY = "left_off"
     }
 }

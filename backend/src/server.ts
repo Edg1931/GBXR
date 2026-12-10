@@ -7,6 +7,7 @@ import { dailySummary } from "./domain/summary.js";
 import { checkMissedDoses, checkPriceWatches } from "./jobs.js";
 import { PERCEPTION_KINDS, perceive, type PerceptionKind } from "./perception.js";
 import { CARE_SCOPES, type CareScope } from "./store.js";
+import { projectBoard } from "./projects.js";
 import { runTool, toolSchemasFor } from "./tools.js";
 import { XaiError } from "./xai.js";
 
@@ -53,6 +54,34 @@ export function buildServer(deps: Deps, authenticate: Authenticator, opts: { cro
   }
 
   app.get("/health", async () => ({ ok: true }));
+
+  // Office project board. Signed-in only: the repos are private. Live from GitHub when
+  // GBXR_GITHUB_TOKEN is set on the server, else the checked-in snapshot.
+  const projects = async (req: FastifyRequest) => {
+    await userId(req);
+    return projectBoard({ token: deps.githubToken, fetch: deps.fetch, now: deps.now });
+  };
+  app.get("/v1/projects", projects);
+  app.get("/projects", projects);
+
+  // Spatial memory: the bot the wearer last talked to and a short "left off" note.
+  const LeftOffBody = z.object({ botId: z.string().min(1).max(64), note: z.string().max(500).default("") });
+  app.get("/v1/memory/left-off", async (req) => {
+    const uid = await userId(req);
+    return (await deps.store.getLeftOff(uid)) ?? null;
+  });
+  app.put("/v1/memory/left-off", async (req) => {
+    const uid = await userId(req);
+    const body = LeftOffBody.parse(req.body);
+    botFor(body.botId);
+    const saved = { userId: uid, botId: body.botId, note: body.note, updatedAt: deps.now().toISOString() };
+    await deps.store.putLeftOff(saved);
+    return saved;
+  });
+  app.delete("/v1/memory/left-off", async (req) => {
+    await deps.store.clearLeftOff(await userId(req));
+    return { cleared: true };
+  });
 
   // Scheduled jobs (Vercel Cron, Supabase pg_cron, or any scheduler) send the shared secret.
   app.get<{ Params: { job: string } }>("/v1/jobs/:job", async (req) => {

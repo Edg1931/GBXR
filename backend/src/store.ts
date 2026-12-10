@@ -113,6 +113,14 @@ export interface Notification {
   taskId?: string;
 }
 
+/** Spatial memory: the bot the wearer last talked to, and where they left off. */
+export interface LeftOff {
+  userId: string;
+  botId: string;
+  note: string;
+  updatedAt: string;
+}
+
 export interface Store {
   getProfile(userId: string): Promise<UserProfile | undefined>;
   putProfile(p: UserProfile): Promise<void>;
@@ -152,6 +160,10 @@ export interface Store {
   /** True the first time a key is claimed, false after (exactly-once side effects). */
   claimOnce(key: string): Promise<boolean>;
   takeNotifications(userId: string): Promise<Notification[]>;
+
+  getLeftOff(userId: string): Promise<LeftOff | undefined>;
+  putLeftOff(l: LeftOff): Promise<void>;
+  clearLeftOff(userId: string): Promise<void>;
 }
 
 export class MemoryStore implements Store {
@@ -239,4 +251,9 @@ export class MemoryStore implements Store {
     this.notifications = this.notifications.filter((n) => n.userId !== userId);
     return mine;
   }
+
+  leftOff = new Map<string, LeftOff>();
+  async getLeftOff(userId: string) { return this.leftOff.get(userId); }
+  async putLeftOff(l: LeftOff) { this.leftOff.set(l.userId, { ...l }); }
+  async clearLeftOff(userId: string) { this.leftOff.delete(userId); }
 }

@@ -15,6 +15,8 @@ export interface Config {
   databaseUrl?: string;
   /** Shared secret the scheduler sends to /v1/jobs/* (Vercel sets CRON_SECRET for its crons). */
   cronSecret?: string;
+  /** Read-only GitHub token for the office project board. Never logged, never sent to the app. */
+  githubToken?: string;
 }
 
 /**
@@ -47,5 +49,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     krogerClientSecret: opt("KROGER_CLIENT_SECRET"),
     databaseUrl: opt("DATABASE_URL"),
     cronSecret: opt("CRON_SECRET"),
+    githubToken: opt("GBXR_GITHUB_TOKEN"),
   };
 }
