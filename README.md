@@ -145,6 +145,12 @@ in with email and password instead. See [docs/AURA-INSTALL.md](docs/AURA-INSTALL
 - Before handling health data with care providers, check HIPAA obligations and
   whether xAI will sign a BAA.
 
+## Office extras (0.6.0)
+
+- **Project board.** The whiteboard shows Relens, Digital Streets, Real-Estate-CRM, GBXR and Family Locker. Tap it (or the Projects chip) for a small readable panel. The backend serves `GET /v1/projects` (signed in). With `GBXR_GITHUB_TOKEN` set on the server it reads GitHub live (open PRs, latest CI run, last commit); otherwise it serves the checked-in `backend/src/projects.json` snapshot (counts and states only). The token stays on the server: it is never sent to the app and never logged. Jack's `get_project_status` tool uses the same data, so spoken answers are live.
+- **Spatial memory.** The app remembers the last bot you faced and a short note (last two lines) on the device, and in `left_off` on the backend when the `20261210000000_left_off.sql` migration is applied. On the next launch it opens that bot with "Picking up where you left off: ...". The Forget spot chip clears it.
+- **Handoff ritual (VISUAL DEMO ONLY).** When Jack calls `delegate_task(bot, task)`, or you tap the Demo handoff chip, Jack says "Handing this to <Bot>", a task card flies over, the teammate goes to their desk and shows a "working..." bubble with progress. The progress is simulated on the device. `delegate_task` does not message any real bot or create any task.
+
 ## Next steps
 
 - [x] Email and password sign-in in the app. The backend verifies the JWT with `SUPABASE_JWKS_URL`.

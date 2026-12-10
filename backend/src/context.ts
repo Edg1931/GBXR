@@ -13,6 +13,8 @@ export interface Deps {
   fetch: FetchLike;
   now: () => Date;
   newId: () => string;
+  /** Server-side GitHub token for the project board (optional). */
+  githubToken?: string;
   /** Runs delegated tasks in the background. Tests can await it. */
   background: (work: Promise<unknown>) => void;
 }

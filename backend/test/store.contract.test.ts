@@ -125,5 +125,12 @@ describe.each(stores)("%s", (_name, make) => {
     const claim = `mission-reported:${randomUUID()}`;
     expect(await s.claimOnce(claim)).toBe(true);
     expect(await s.claimOnce(claim)).toBe(false);
+
+    expect(await s.getLeftOff(u)).toBeUndefined();
+    await s.putLeftOff({ userId: u, botId: "lisa", note: "listing photos", updatedAt: "2026-12-10T10:00:00.000Z" });
+    await s.putLeftOff({ userId: u, botId: "chief", note: "project status", updatedAt: "2026-12-10T11:00:00.000Z" });
+    expect(await s.getLeftOff(u)).toEqual({ userId: u, botId: "chief", note: "project status", updatedAt: "2026-12-10T11:00:00.000Z" });
+    await s.clearLeftOff(u);
+    expect(await s.getLeftOff(u)).toBeUndefined();
   });
 });

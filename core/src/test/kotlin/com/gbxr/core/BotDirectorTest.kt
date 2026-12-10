@@ -50,6 +50,7 @@ class BotDirectorTest {
             perception.also { perceived += botId to kind }
         override fun callTool(botId: String, name: String, argumentsJson: String): String {
             tools += "$botId:$name"
+            if (name == "delegate_task") return """{"simulated":true,"botId":"lisa","botName":"Lisa","task":"Draft the listing"}"""
             if (name == "delegate_to_bot") return """{"missionId":"m1","tasks":[{"taskId":"a","botId":"maggie","title":"x"},{"taskId":"b","botId":"clair","title":"y"}]}"""
             return if (name == "create_task") """{"taskId":"t9","status":"queued"}""" else """{"ok":true}"""
         }
@@ -65,6 +66,7 @@ class BotDirectorTest {
         val states = mutableListOf<Pair<String, BotState>>()
         val listeners = mutableMapOf<String, VoiceListener>()
         val toolResults = mutableListOf<String>()
+        val handoffs = mutableListOf<Triple<String, String, String>>()
         val director = BotDirector(
             bots = roster,
             backend = backend,
@@ -88,6 +90,9 @@ class BotDirectorTest {
             io = { it.run() },
             medsReminder = { "It's time for your Metformin." },
             pillBotId = pillBotId,
+            talk = object : com.gbxr.core.director.TalkSurface {
+                override fun onHandoff(fromBotId: String, toBotId: String, task: String) { handoffs += Triple(fromBotId, toBotId, task) }
+            },
         )
     }
 
@@ -156,6 +161,15 @@ class BotDirectorTest {
         h.director.checkNotifications()
         assertEquals(BotState.NOTICING, h.director.state("maggie"))
         assertEquals(BotState.WORKING, h.director.state("clair"), "still on its assignment")
+    }
+
+    @Test
+    fun delegateTaskPlaysTheSimulatedHandoff() {
+        val h = Harness(roster)
+        h.director.summon("chief")
+        h.listeners.getValue("chief").onToolCall("c2", "delegate_task", """{"bot":"Lisa","task":"Draft the listing"}""")
+        assertEquals(listOf(Triple("chief", "lisa", "Draft the listing")), h.handoffs)
+        assertTrue(h.toolResults.last().contains("\"simulated\":true"), "Jack is told it was a demo")
     }
 
     @Test

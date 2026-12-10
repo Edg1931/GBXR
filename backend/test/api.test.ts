@@ -288,3 +288,59 @@ describe("time", () => {
     expect(localDateTime(new Date("2026-11-24T14:30:00Z"), "America/Chicago")).toBe("2026-11-24T08:30");
   });
 });
+
+describe("office board, memory and handoff demo", () => {
+  it("serves the project snapshot without a token, signed-in only", async () => {
+    const t = setup();
+    expect((await t.app.inject({ url: "/v1/projects" })).statusCode).toBe(401);
+    const r = await t.app.inject({ url: "/v1/projects", headers: t.as("u") });
+    expect(r.statusCode).toBe(200);
+    const board = r.json();
+    expect(board.source).toBe("snapshot");
+    expect(board.projects.map((p: { name: string }) => p.name)).toEqual(["Relens", "Digital Streets", "Real-Estate-CRM", "GBXR", "Family Locker"]);
+  });
+
+  it("uses GitHub live when the server has a token, and never returns the token", async () => {
+    const t = setup();
+    const token = "ghp_example_not_real";
+    const seen: string[] = [];
+    t.deps.githubToken = token;
+    t.deps.fetch = (async (url: string, init?: { headers?: Record<string, string> }) => {
+      seen.push(String(init?.headers?.Authorization));
+      const u = String(url);
+      const body = u.includes("/pulls") ? [{ title: "Add tours" }, { title: "Fix map" }]
+        : u.includes("/commits/") ? { commit: { message: "Ship it\n\nmore", committer: { date: "2026-12-10T12:00:00Z" } } }
+        : u.includes("/actions/runs") ? { workflow_runs: [{ status: "completed", conclusion: "failure" }] }
+        : { default_branch: "main" };
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as typeof fetch;
+    const r = await t.app.inject({ url: "/v1/projects", headers: t.as("u") });
+    const board = r.json();
+    expect(board.source).toBe("github");
+    expect(board.projects[0]).toMatchObject({ name: "Relens", openPrs: 2, ci: "failure", lastCommit: "Ship it" });
+    expect(seen.every((h) => h === `Bearer ${token}`)).toBe(true);
+    expect(r.body).not.toContain(token);
+  });
+
+  it("gives Jack live project answers and a simulated handoff tool", async () => {
+    const t = setup();
+    const v = await t.app.inject({ method: "POST", url: "/v1/voice/session", headers: t.as("u"), payload: { botId: "chief" } });
+    const names = v.json().session.tools.map((x: { name: string }) => x.name);
+    expect(names).toEqual(expect.arrayContaining(["get_project_status", "delegate_task"]));
+    const status = await t.app.inject({ method: "POST", url: "/v1/tools/get_project_status", headers: t.as("u"), payload: { botId: "chief", args: { project: "relens" } } });
+    expect(status.statusCode).toBe(200);
+    expect(status.json().projects.map((p: { name: string }) => p.name)).toEqual(["Relens"]);
+    const handoff = await t.app.inject({ method: "POST", url: "/v1/tools/delegate_task", headers: t.as("u"), payload: { botId: "chief", args: { bot: "Lisa", task: "Draft the listing" } } });
+    expect(handoff.json()).toMatchObject({ simulated: true, botId: "lisa" });
+  });
+
+  it("remembers where you left off and can forget it", async () => {
+    const t = setup();
+    expect((await t.app.inject({ url: "/v1/memory/left-off", headers: t.as("u") })).json()).toBeNull();
+    const put = await t.app.inject({ method: "PUT", url: "/v1/memory/left-off", headers: t.as("u"), payload: { botId: "lisa", note: "listing photos" } });
+    expect(put.statusCode).toBe(200);
+    expect((await t.app.inject({ url: "/v1/memory/left-off", headers: t.as("u") })).json()).toMatchObject({ botId: "lisa", note: "listing photos" });
+    await t.app.inject({ method: "DELETE", url: "/v1/memory/left-off", headers: t.as("u") });
+    expect((await t.app.inject({ url: "/v1/memory/left-off", headers: t.as("u") })).json()).toBeNull();
+  });
+});

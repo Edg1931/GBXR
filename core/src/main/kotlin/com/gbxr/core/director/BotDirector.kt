@@ -52,6 +52,11 @@ interface TalkSurface {
     fun onVoiceError(botId: String, message: String) {}
     /** The reply text is ready and no realtime audio arrived, so speak it on the device. */
     fun onSpeakLocally(botId: String, text: String) {}
+    /**
+     * The leader called delegate_task. VISUAL DEMO ONLY: the headset plays the handoff
+     * ritual with simulated progress; no real bot is messaged.
+     */
+    fun onHandoff(fromBotId: String, toBotId: String, task: String) {}
 }
 
 fun interface VoiceConnector {
@@ -287,6 +292,8 @@ class BotDirector(
                     signal(workerId, BotSignal.Wake)
                     signal(workerId, BotSignal.TaskStarted(taskId))
                 }
+                // Simulated handoff (visual demo): only the animation runs.
+                "delegate_task" -> handoffFrom(output)?.let { (workerId, task) -> talk.onHandoff(bot.id, workerId, task) }
             }
             links[bot.id]?.sendToolResult(callId, output)
         }
@@ -294,6 +301,13 @@ class BotDirector(
             links.remove(bot.id)
         }
     }
+
+    private fun handoffFrom(output: String): Pair<String, String>? = runCatching {
+        val o = json.parseToJsonElement(output).jsonObject
+        val worker = o["botId"]?.jsonPrimitive?.content ?: return null
+        if (worker !in bots) return null
+        worker to (o["task"]?.jsonPrimitive?.content ?: "")
+    }.getOrNull()
 
     private fun assignmentsFrom(output: String): List<Pair<String, String>> = runCatching {
         (json.parseToJsonElement(output).jsonObject["tasks"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull {

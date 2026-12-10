@@ -27,8 +27,8 @@ android {
         applicationId = "com.gbxr.app"
         minSdk = 34
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.5.1"
+        versionCode = 7
+        versionName = "0.6.0"
         // Production host. gradle.properties sets the same URL; -Pgbxr.backendUrl
         // overrides it. 10.0.2.2 was emulator-only and is not allowed by the
         // debug cleartext rule. Loopback still works from the debug settings screen.
@@ -74,4 +74,10 @@ val syncBots by tasks.registering(Sync::class) {
     into(layout.buildDirectory.dir("generated/botAssets/bots"))
 }
 android.sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/botAssets"))
-tasks.named("preBuild") { dependsOn(syncBots) }
+// Offline fallback for the office project board: the same snapshot the backend serves.
+val syncProjects by tasks.registering(Sync::class) {
+    from(rootProject.file("backend/src/projects.json"))
+    into(layout.buildDirectory.dir("generated/projectAssets"))
+}
+android.sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/projectAssets"))
+tasks.named("preBuild") { dependsOn(syncBots, syncProjects) }

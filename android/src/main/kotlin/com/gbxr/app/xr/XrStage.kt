@@ -50,6 +50,8 @@ import com.gbxr.core.place.DeskLife
 import com.gbxr.core.place.OfficeFixtures
 import com.gbxr.core.place.OfficeLayout
 import com.gbxr.core.place.Vec3
+import com.gbxr.core.office.HandoffRitual
+import com.gbxr.core.office.ProjectBoard
 import android.media.AudioTrack
 import kotlinx.coroutines.delay
 import java.nio.file.Paths
@@ -86,6 +88,23 @@ class XrStage(private val activity: ComponentActivity) {
     var onClose: (String) -> Unit = {}
     var onTyped: (String, String) -> Unit = { _, _ -> }
     var onSignOut: () -> Unit = {}
+    /** Whiteboard tapped, or the Projects chip. */
+    var onProjects: () -> Unit = {}
+    /** "Forget spot" chip: clear the remembered desk and note. */
+    var onForgetSpot: () -> Unit = {}
+    /** Debug "Demo handoff" chip (simulated ritual only). */
+    var onDemoHandoff: () -> Unit = {}
+
+    private var boardFace: TextView? = null
+    private var projectsCard: OfficeViews.ProjectsPanel? = null
+    private var projectsPanel: PanelEntity? = null
+    private val lastSnaps = mutableMapOf<String, com.gbxr.core.place.DeskSnapshot>()
+    private var ritual: HandoffRitual? = null
+    private var ritualStart = 0L
+    private var ritualFocused = false
+    private var ritualSay: Pair<PanelEntity, TextView>? = null
+    private var ritualCard: Pair<PanelEntity, TextView>? = null
+    private var ritualThought: Pair<PanelEntity, TextView>? = null
 
     private var deskLife: DeskLife? = null
     private var deskSpace: Entity? = null
@@ -215,6 +234,7 @@ class XrStage(private val activity: ComponentActivity) {
             placeOffice(space, office)
         }
         signOutChip(space, office.bounds.halfDepth)
+        officeChips(space, office.bounds.halfDepth)
         val loaded = pending.size - failed.size
         Log.i(TAG, "Seated $loaded of ${pending.size} avatars on $source")
         if (failed.isNotEmpty()) {
@@ -267,8 +287,123 @@ class XrStage(private val activity: ComponentActivity) {
                 else setWalking(snap.id, false)
             }
             nameTags[snap.id]?.setPose(Pose(Vector3(snap.x * S, tagY(snap.bobMeters), snap.z * S), Quaternion.Identity))
+            lastSnaps[snap.id] = snap
         }
         positionTalkPanel(snaps.firstOrNull { it.id == selectedId })
+        runCatching { tickRitual(nowMillis) }.onFailure { Log.e(TAG, "Handoff ritual failed: ${it.javaClass.simpleName}: ${it.message}") }
+    }
+
+    /** Is the office seated (so the board, chips and ritual can show)? */
+    val officeReady: Boolean get() = deskSpace != null && deskLife != null
+
+    fun hasAvatar(botId: String): Boolean = botId in avatars
+
+    // ---- Project board -------------------------------------------------------------------
+
+    fun showBoardSummary(board: ProjectBoard) {
+        runCatching { boardFace?.text = OfficeViews.boardText(board) }
+    }
+
+    /** Open the readable projects panel; [board] null shows "Loading...". */
+    fun showProjects(board: ProjectBoard?, message: String = "") {
+        val parent = deskSpace ?: return
+        runCatching {
+            if (projectsPanel == null) {
+                val card = OfficeViews.ProjectsPanel(activity) { hideProjects() }
+                projectsCard = card
+                // In front of the whiteboard, a little nearer the wearer, sized for a small field of view.
+                projectsPanel = PanelEntity.create(
+                    session, card.view, FloatSize2d(PROJECTS_W, PROJECTS_H), "gbxr-projects",
+                    Pose(Vector3(0f, PROJECTS_H / 2f + 0.03f, 0.05f), Quaternion.Identity), parent,
+                )
+            }
+            projectsCard?.show(board, message)
+            projectsPanel?.setEnabled(true)
+        }.onFailure { Log.e(TAG, "Projects panel failed: ${it.javaClass.simpleName}: ${it.message}") }
+    }
+
+    fun hideProjects() {
+        runCatching { projectsPanel?.setEnabled(false) }
+    }
+
+    private fun whiteboardFace(parent: Entity, x: Float, z: Float) {
+        val face = OfficeViews.boardFace(activity) { onProjects() }
+        boardFace = face
+        runCatching {
+            // Covers the board's white surface (design: 0.162 x 0.087 at y 0.0975, front at +0.004).
+            PanelEntity.create(
+                session, face, FloatSize2d(0.158f * S, 0.083f * S), "gbxr-board",
+                Pose(Vector3(x * S, 0.0975f * S, (z + 0.0045f) * S), Quaternion.Identity), parent,
+            )
+        }.onFailure { Log.e(TAG, "Whiteboard face failed: ${it.javaClass.simpleName}: ${it.message}") }
+    }
+
+    // ---- Handoff ritual (VISUAL DEMO ONLY: simulated progress, no real bot is messaged) ----
+
+    fun startHandoff(r: HandoffRitual) {
+        if (deskSpace == null || r.toBotId !in avatars) return
+        clearRitual()
+        ritual = r
+        ritualStart = android.os.SystemClock.uptimeMillis()
+        ritualFocused = false
+    }
+
+    private fun tickRitual(now: Long) {
+        val r = ritual ?: return
+        val parent = deskSpace ?: return
+        val frame = r.frame(now - ritualStart)
+        val from = lastSnaps[r.fromBotId]
+        val to = lastSnaps[r.toBotId] ?: return
+        val fromX = from?.x ?: 0f
+        val fromZ = from?.z ?: (OfficeLayout.plan(1).bounds.halfDepth)
+        val headY = (OfficeLayout.HEAD_TOP + 0.03f) * S
+
+        // Jack's speech line.
+        val sayOn = frame.phase == HandoffRitual.Phase.ANNOUNCE || frame.phase == HandoffRitual.Phase.CARD_FLIGHT
+        if (sayOn) {
+            val say = ritualSay ?: piece(parent, "gbxr-handoff-say", 0.12f, 0.024f, "#E62563EB").also { ritualSay = it }
+            say.second.text = r.announcement
+            say.first.setPose(Pose(Vector3(fromX * S, bubbleY(0f), fromZ * S), Quaternion.Identity))
+            say.first.setEnabled(true)
+        } else ritualSay?.first?.setEnabled(false)
+
+        // The task card flies from Jack to the teammate.
+        if (frame.phase == HandoffRitual.Phase.CARD_FLIGHT) {
+            val card = ritualCard ?: piece(parent, "gbxr-handoff-card", 0.07f, 0.03f, "#F2FBBF24").also { ritualCard = it }
+            card.second.setTextColor(Color.parseColor("#1F2937"))
+            card.second.text = "\uD83D\uDCCB " + com.gbxr.core.office.ProjectBoardText.clip(r.task, 28)
+            val p = HandoffRitual.arc(floatArrayOf(fromX * S, headY, fromZ * S), floatArrayOf(to.x * S, headY, to.z * S), frame.t, 0.06f)
+            card.first.setPose(Pose(Vector3(p[0], p[1], p[2]), Quaternion.Identity))
+            card.first.setEnabled(true)
+        } else ritualCard?.first?.setEnabled(false)
+
+        // The teammate heads to its desk and gets to work.
+        if (frame.phase >= HandoffRitual.Phase.WALK && !ritualFocused) {
+            ritualFocused = true
+            deskLife?.focus(r.toBotId, now, r.walkMs + r.workMs + r.doneMs)
+        }
+        val thinking = frame.phase == HandoffRitual.Phase.WALK || frame.phase == HandoffRitual.Phase.WORKING || frame.phase == HandoffRitual.Phase.DONE
+        if (thinking && r.toBotId != selectedId) {
+            val t = ritualThought ?: piece(parent, "gbxr-handoff-thought", 0.13f, 0.05f, "#E6FFFFFF").also { ritualThought = it }
+            t.second.setTextColor(Color.parseColor("#111827"))
+            val bar = if (frame.phase == HandoffRitual.Phase.WORKING) "\n" + OfficeViews.progressBar(frame.progress) else ""
+            t.second.text = r.thought(frame) + bar + "\n(demo)"
+            t.first.setPose(Pose(Vector3(to.x * S, bubbleY(to.bobMeters) - BUBBLE_H / 2f + 0.03f, to.z * S), Quaternion.Identity))
+            t.first.setEnabled(true)
+        } else ritualThought?.first?.setEnabled(false)
+
+        if (frame.phase == HandoffRitual.Phase.FINISHED) clearRitual()
+    }
+
+    private fun clearRitual() {
+        ritual = null
+        listOf(ritualSay, ritualCard, ritualThought).forEach { p -> runCatching { p?.first?.setEnabled(false) } }
+    }
+
+    private fun piece(parent: Entity, name: String, w: Float, h: Float, color: String): Pair<PanelEntity, TextView> {
+        val view = OfficeViews.pill(activity, "", 9f, color)
+        val panel = PanelEntity.create(session, view, FloatSize2d(w, h), name, Pose(Vector3(0f, -1f, 0f), Quaternion.Identity), parent)
+        return panel to view
     }
 
     fun attend(id: String) {
@@ -423,6 +558,24 @@ class XrStage(private val activity: ComponentActivity) {
         }.onFailure { Log.e(TAG, "Settings chip failed: ${it.javaClass.simpleName}: ${it.message}") }
     }
 
+    /** Projects, Forget spot and the debug Demo handoff chip, in a row beside Sign out. */
+    private fun officeChips(parent: Entity, halfDepth: Float) {
+        val chips = listOf(
+            Triple("Projects", "gbxr-chip-projects", { onProjects() }),
+            Triple("Forget spot", "gbxr-chip-forget", { onForgetSpot() }),
+            Triple("Demo handoff", "gbxr-chip-demo", { onDemoHandoff() }),
+        )
+        chips.forEachIndexed { i, (label, name, action) ->
+            runCatching {
+                val view = OfficeViews.pill(activity, label, 11f, if (i == 2) "#CC7C2D12" else "#CC1B2430", action)
+                PanelEntity.create(
+                    session, view, FloatSize2d(0.08f, 0.026f), name,
+                    Pose(Vector3(floatArrayOf(-0.09f, 0.09f, 0.18f)[i], 0.02f, (halfDepth + 0.04f) * S), Quaternion.Identity), parent,
+                )
+            }.onFailure { Log.e(TAG, "Chip $label failed: ${it.javaClass.simpleName}: ${it.message}") }
+        }
+    }
+
     /** Every piece of furniture from the plan, shrunk to the scene scale. */
     private suspend fun placeOffice(parent: Entity, office: com.gbxr.core.place.OfficePlan) {
         for (item in office.props) {
@@ -434,6 +587,13 @@ class XrStage(private val activity: ComponentActivity) {
                 )
                 val entity = GltfModelEntity.create(session, model, pose, parent)
                 entity.setScale(Vector3(S * item.sx, S, S * item.sz))
+                if (item.kind == com.gbxr.core.place.PropKind.WHITEBOARD) {
+                    val taps = InteractableComponent.create(session) { event ->
+                        if (event.action == InputEvent.Action.UP) onProjects()
+                    }
+                    entity.addComponent(taps)
+                    whiteboardFace(parent, item.x, item.z)
+                }
             }.onFailure { Log.e(TAG, "Office prop ${item.kind} failed to place: ${it.javaClass.simpleName}: ${it.message}") }
         }
     }
@@ -618,5 +778,7 @@ class XrStage(private val activity: ComponentActivity) {
         const val TAG_H = 0.018f
         const val BUBBLE_W = 0.20f
         const val BUBBLE_H = 0.19f
+        const val PROJECTS_W = 0.24f
+        const val PROJECTS_H = 0.20f
     }
 }

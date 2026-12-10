@@ -10,7 +10,9 @@
   "tools": [
     "delegate_to_bot",
     "create_task",
-    "list_tasks"
+    "list_tasks",
+    "get_project_status",
+    "delegate_task"
   ],
   "idleBehaviors": [
     "arms_crossed",

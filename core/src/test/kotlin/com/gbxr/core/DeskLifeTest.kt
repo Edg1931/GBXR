@@ -16,6 +16,22 @@ class DeskLifeTest {
     private val bounds = DeskBounds(halfWidth = 1.1f, halfDepth = 0.5f)
 
     @Test
+    fun focusSendsABotHomeAndKeepsItWorking() {
+        val life = life()
+        var now = 0L
+        repeat(60) { now += 100; life.tick(now, 0.1f) }
+        life.focus("lisa", now, 20_000L)
+        var atDesk = false
+        repeat(200) {
+            now += 100
+            val lisa = life.tick(now, 0.1f).first { it.id == "lisa" }
+            if (lisa.activity == DeskActivity.WORK) atDesk = true
+            if (atDesk && now < 18_000L) assertEquals(DeskActivity.WORK, lisa.activity, "stays at work during the demo")
+        }
+        assertTrue(atDesk, "lisa got back to her desk")
+    }
+
+    @Test
     fun wanderingStaysInsideTheDesk() {
         val life = life()
         var now = 0L
