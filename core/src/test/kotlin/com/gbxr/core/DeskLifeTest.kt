@@ -126,6 +126,24 @@ class DeskLifeTest {
         for (spot in spots) {
             assertTrue(plan.bounds.contains(spot.x, spot.z, margin = 0.02f), "$spot is outside the office")
         }
+        // Furniture: a workstation per bot, a back wall with a whiteboard and bulletin boards, water and coffee.
+        val kinds = plan.props.groupingBy { it.kind }.eachCount()
+        assertEquals(24, kinds[com.gbxr.core.place.PropKind.WORKSTATION])
+        assertEquals(1, kinds[com.gbxr.core.place.PropKind.WHITEBOARD])
+        assertTrue((kinds[com.gbxr.core.place.PropKind.BULLETIN_BOARD] ?: 0) >= 2)
+        assertEquals(1, kinds[com.gbxr.core.place.PropKind.WATER_COOLER])
+        assertEquals(1, kinds[com.gbxr.core.place.PropKind.COFFEE_STATION])
+        assertTrue((kinds[com.gbxr.core.place.PropKind.PLANT] ?: 0) >= 2)
+        for (prop in plan.props) {
+            assertTrue(plan.bounds.contains(prop.x, prop.z, margin = 0.02f), "$prop is outside the office")
+        }
+        // Side furniture stays clear of the outer desks, and the walk-to spots are not inside the furniture.
+        val outerDeskEdge = plan.desks.maxOf { kotlin.math.abs(it.x) } + 0.075f
+        for (prop in plan.props.filter { it.kind in setOf(com.gbxr.core.place.PropKind.WATER_COOLER, com.gbxr.core.place.PropKind.COFFEE_STATION, com.gbxr.core.place.PropKind.MEETING_TABLE) }) {
+            assertTrue(kotlin.math.abs(prop.x) - 0.05f > outerDeskEdge, "$prop overlaps a desk")
+        }
+        val world = plan.bounds.halfWidth * 2 * com.gbxr.core.place.OfficeLayout.SCENE_SCALE
+        assertTrue(world < 1.2f, "the office is still ${world} m wide")
         assertEquals("clair", deskPartner("lisa"))
         assertEquals("maggie", deskPartner("mark"))
     }

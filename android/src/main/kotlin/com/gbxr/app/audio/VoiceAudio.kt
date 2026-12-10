@@ -37,16 +37,28 @@ class AndroidVoiceConnector(
     var spatialize: ((botId: String, track: AudioTrack) -> Unit)? = null
 
     override fun connect(bot: BotProfile, grant: VoiceSessionGrant, listener: VoiceListener): VoiceLink {
-        val client = RealtimeVoiceClient(http)
+        val client = RealtimeVoiceClient(http, log = { Log.w(TAG, "Voice ${bot.id}: $it") })
         val speaker = Speaker()
         micOwner = bot.id
         val mic = Mic(microphone) { pcm -> if (micOwner == bot.id) client.sendAudio(pcm) }
 
         client.connect(grant.clientSecret, grant.session, object : VoiceListener by listener {
             override fun onConnected() {
-                client.enableInputTranscript()
-                mic.start()
+                // Stream the mic only after Grok accepts the session config; audio sent
+                // before that is rejected. If the ack never comes, start anyway.
+                thread(name = "gbxr-mic-fallback", isDaemon = true) {
+                    Thread.sleep(3_000)
+                    if (!client.ready) {
+                        Log.w(TAG, "No session.updated for ${bot.id} after 3 s; starting the mic anyway")
+                        mic.start()
+                    }
+                }
                 listener.onConnected()
+            }
+            override fun onSessionReady() {
+                Log.i(TAG, "Voice session ready for ${bot.id}")
+                mic.start()
+                listener.onSessionReady()
             }
             override fun onError(message: String) {
                 Log.e(TAG, "Voice error for ${bot.id}: $message")
@@ -75,6 +87,7 @@ class AndroidVoiceConnector(
         spatialize?.invoke(bot.id, speaker.track)
 
         return object : VoiceLink {
+            override val ready: Boolean get() = client.ready
             override fun say(text: String) = client.say(text)
             override fun sendUserText(text: String) = client.sendUserText(text)
             override fun sendToolResult(callId: String, outputJson: String) = client.sendToolResult(callId, outputJson)

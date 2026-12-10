@@ -196,7 +196,7 @@ class XrStage(private val activity: ComponentActivity) {
         val seeds = mutableListOf<DeskLife.Seed>()
         pending.forEachIndexed { index, bot ->
             val seat = office.desks[index]
-            val local = Pose(Vector3(seat.x, 0f, seat.z), Quaternion.Identity)
+            val local = Pose(Vector3(seat.x * S, 0f, seat.z * S), Quaternion.Identity)
             if (attachAvatar(bot, space, local)) {
                 roster[bot.id] = bot
                 seeds += DeskLife.Seed(bot.id, bot.name, bot.role, seat.x, seat.z)
@@ -212,7 +212,7 @@ class XrStage(private val activity: ComponentActivity) {
                 OfficeFixtures(office.water.x, office.water.z, office.coffee.x, office.coffee.z, office.meeting.x, office.meeting.z),
             )
             lastDeskTick = android.os.SystemClock.uptimeMillis()
-            placeOffice(space, office, seeds.map { it.x to it.z })
+            placeOffice(space, office)
         }
         signOutChip(space, office.bounds.halfDepth)
         val loaded = pending.size - failed.size
@@ -259,14 +259,14 @@ class XrStage(private val activity: ComponentActivity) {
             val entity = avatars[snap.id] ?: continue
             val yaw = Math.toDegrees(snap.yawRadians.toDouble()).toFloat()
             runCatching {
-                entity.setPose(Pose(Vector3(snap.x, snap.bobMeters, snap.z), Quaternion.fromEulerAngles(0f, yaw, 0f)))
+                entity.setPose(Pose(Vector3(snap.x * S, snap.bobMeters * S, snap.z * S), Quaternion.fromEulerAngles(0f, yaw, 0f)))
             }.onFailure { Log.e(TAG, "Avatar move failed for ${snap.id}: ${it.message}") }
             if (snap.id != selectedId) {
                 if (snap.walking) setWalking(snap.id, true)
                 else if (snap.activity == DeskActivity.WORK) setWorking(snap.id)
                 else setWalking(snap.id, false)
             }
-            nameTags[snap.id]?.setPose(Pose(Vector3(snap.x, 0.30f + snap.bobMeters, snap.z), Quaternion.Identity))
+            nameTags[snap.id]?.setPose(Pose(Vector3(snap.x * S, tagY(snap.bobMeters), snap.z * S), Quaternion.Identity))
         }
         positionTalkPanel(snaps.firstOrNull { it.id == selectedId })
     }
@@ -294,11 +294,11 @@ class XrStage(private val activity: ComponentActivity) {
         deskLife?.approach(toId, fromId, android.os.SystemClock.uptimeMillis())
     }
 
-    fun showConversation(id: String, name: String, thinking: Boolean, history: String, userLive: String, botLive: String) {
+    fun showConversation(id: String, name: String, thinking: Boolean, history: String, userLive: String, botLive: String, status: String = "") {
         if (id != selectedId) return
         runCatching {
             ensureTalkPanel()
-            talkCard?.show(id, name, thinking, history, userLive, botLive)
+            talkCard?.show(id, name, thinking, history, userLive, botLive, status)
             talkPanel?.setEnabled(true)
         }.onFailure { Log.e(TAG, "Conversation bubble failed for $id: ${it.javaClass.simpleName}: ${it.message}") }
     }
@@ -320,9 +320,9 @@ class XrStage(private val activity: ComponentActivity) {
             PanelEntity.create(
                 session,
                 card.view,
-                FloatSize2d(0.30f, 0.34f),
+                FloatSize2d(BUBBLE_W, BUBBLE_H),
                 "gbxr-talk",
-                Pose(Vector3(0f, 0.52f, 0f), Quaternion.Identity),
+                Pose(Vector3(0f, bubbleY(0f), 0f), Quaternion.Identity),
                 parent,
             )
         }.getOrElse {
@@ -335,7 +335,8 @@ class XrStage(private val activity: ComponentActivity) {
         val panel = talkPanel ?: return
         val place = snap ?: return
         runCatching {
-            panel.setPose(Pose(Vector3(place.x, 0.52f + place.bobMeters, place.z), Quaternion.Identity))
+            // Bottom of the cloud (its trailing circles) sits just above this bot's name tag.
+            panel.setPose(Pose(Vector3(place.x * S, bubbleY(place.bobMeters), place.z * S), Quaternion.Identity))
         }.onFailure { Log.e(TAG, "Conversation bubble move failed: ${it.message}") }
     }
 
@@ -373,9 +374,11 @@ class XrStage(private val activity: ComponentActivity) {
         val view = TextView(activity).apply {
             text = bot.name
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             gravity = android.view.Gravity.CENTER
-            setPadding(12, 4, 12, 4)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(10, 2, 10, 2)
             background = android.graphics.drawable.GradientDrawable().apply {
                 setColor(Color.parseColor("#CC1B2430"))
                 cornerRadius = 40f
@@ -383,8 +386,8 @@ class XrStage(private val activity: ComponentActivity) {
         }
         val panel = runCatching {
             PanelEntity.create(
-                session, view, FloatSize2d(0.16f, 0.035f), "gbxr-name-${bot.id}",
-                Pose(Vector3(x, 0.30f, z), Quaternion.Identity), parent,
+                session, view, FloatSize2d(TAG_W, TAG_H), "gbxr-name-${bot.id}",
+                Pose(Vector3(x * S, tagY(0f), z * S), Quaternion.Identity), parent,
             )
         }.getOrElse {
             Log.e(TAG, "Name tag failed for ${bot.id}: ${it.javaClass.simpleName}: ${it.message}")
@@ -408,33 +411,25 @@ class XrStage(private val activity: ComponentActivity) {
         }
         runCatching {
             PanelEntity.create(
-                session, view, FloatSize2d(0.12f, 0.04f), "gbxr-settings",
-                Pose(Vector3(0f, 0.04f, halfDepth - 0.08f), Quaternion.Identity), parent,
+                session, view, FloatSize2d(0.08f, 0.026f), "gbxr-settings",
+                Pose(Vector3(0f, 0.02f, (halfDepth + 0.04f) * S), Quaternion.Identity), parent,
             )
         }.onFailure { Log.e(TAG, "Settings chip failed: ${it.javaClass.simpleName}: ${it.message}") }
     }
 
-    private suspend fun placeOffice(parent: Entity, office: com.gbxr.core.place.OfficePlan, desks: List<Pair<Float, Float>>) {
-        val desk = prop("desk.glb")
-        val monitor = prop("monitor.glb")
-        val chair = prop("chair.glb")
-        desks.forEach { (x, z) ->
-            placeProp(desk, parent, x, 0.008f, z + 0.05f, Vector3(0.14f, 0.016f, 0.08f))
-            placeProp(monitor, parent, x, 0.04f, z + 0.07f, Vector3(0.06f, 0.045f, 0.008f))
-            placeProp(chair, parent, x, 0.02f, z - 0.04f, Vector3(0.05f, 0.04f, 0.05f))
+    /** Every piece of furniture from the plan, shrunk to the scene scale. */
+    private suspend fun placeOffice(parent: Entity, office: com.gbxr.core.place.OfficePlan) {
+        for (item in office.props) {
+            val model = prop(item.kind.file) ?: continue
+            runCatching {
+                val pose = Pose(
+                    Vector3(item.x * S, 0f, item.z * S),
+                    Quaternion.fromEulerAngles(0f, item.yawDegrees, 0f),
+                )
+                val entity = GltfModelEntity.create(session, model, pose, parent)
+                entity.setScale(Vector3(S * item.sx, S, S * item.sz))
+            }.onFailure { Log.e(TAG, "Office prop ${item.kind} failed to place: ${it.javaClass.simpleName}: ${it.message}") }
         }
-        val cooler = prop("cooler.glb")
-        val coffee = prop("coffee.glb")
-        val board = prop("board.glb")
-        val table = prop("table.glb")
-        val plant = prop("plant.glb")
-        val cabinet = prop("cabinet.glb")
-        placeProp(cooler, parent, office.water.x, 0.06f, office.water.z, Vector3(0.05f, 0.12f, 0.05f))
-        placeProp(coffee, parent, office.coffee.x, 0.04f, office.coffee.z, Vector3(0.08f, 0.06f, 0.05f))
-        placeProp(table, parent, office.meeting.x, 0.015f, office.meeting.z, Vector3(0.22f, 0.02f, 0.10f))
-        placeProp(board, parent, office.meeting.x, 0.08f, office.meeting.z - 0.08f, Vector3(0.18f, 0.10f, 0.008f))
-        office.plants.forEach { placeProp(plant, parent, it.x, 0.04f, it.z, Vector3(0.04f, 0.07f, 0.04f)) }
-        office.cabinets.forEach { placeProp(cabinet, parent, it.x, 0.04f, it.z, Vector3(0.08f, 0.08f, 0.04f)) }
     }
 
     private val propModels = mutableMapOf<String, GltfModel>()
@@ -451,14 +446,6 @@ class XrStage(private val activity: ComponentActivity) {
                 Log.e(TAG, "Office prop failed to load ($file): ${it.javaClass.simpleName}: ${it.message}")
             }
             .getOrNull()
-    }
-
-    private fun placeProp(model: GltfModel?, parent: Entity, x: Float, y: Float, z: Float, scale: Vector3) {
-        if (model == null) return
-        runCatching {
-            val entity = GltfModelEntity.create(session, model, Pose(Vector3(x, y, z), Quaternion.Identity), parent)
-            entity.setScale(scale)
-        }.onFailure { Log.e(TAG, "Office prop failed to place: ${it.javaClass.simpleName}: ${it.message}") }
     }
 
     private fun setWorking(id: String) {
@@ -509,7 +496,7 @@ class XrStage(private val activity: ComponentActivity) {
         val file = avatarFile(bot)
         val model = GltfModel.create(session, Paths.get("avatars", file))
         val entity = GltfModelEntity.create(session, model, pose, parent)
-        entity.setScale(CrewLayout.FIGURE_SCALE) // ~20 cm when the model is about 1 m tall
+        entity.setScale(CrewLayout.FIGURE_SCALE * S) // ~12 cm once the office is shrunk
         val taps = InteractableComponent.create(session) { event ->
             if (event.action == InputEvent.Action.UP) onAvatarSelected(bot.id)
         }
@@ -613,7 +600,17 @@ class XrStage(private val activity: ComponentActivity) {
 
     private fun Vector3.toVec3() = Vec3(x, y, z)
 
+    private fun tagY(bob: Float) = (OfficeLayout.HEAD_TOP + bob) * S + TAG_H / 2f + 0.004f
+
+    private fun bubbleY(bob: Float) = tagY(bob) + TAG_H / 2f + 0.004f + BUBBLE_H / 2f
+
     private companion object {
         const val TAG = "GBXR"
+        /** Design meters -> world meters for the whole office. */
+        const val S = OfficeLayout.SCENE_SCALE
+        const val TAG_W = 0.085f
+        const val TAG_H = 0.018f
+        const val BUBBLE_W = 0.20f
+        const val BUBBLE_H = 0.19f
     }
 }

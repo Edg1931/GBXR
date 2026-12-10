@@ -32,6 +32,13 @@ describe("accounts and voice sessions", () => {
     expect(body.session.voice).toBe("eve");
     expect(body.session.instructions).toContain("Edna");
     expect(body.session.tools.map((x: { name: string }) => x.name).sort()).toEqual(["create_task", "list_tasks"]);
+    expect(body.session.audio.input.format).toEqual({ type: "audio/pcm", rate: 24000 });
+    expect(body.session.audio.output.format).toEqual({ type: "audio/pcm", rate: 24000 });
+    for (const tool of body.session.tools) {
+      expect(tool.parameters.additionalProperties).toBeUndefined();
+      if (tool.parameters.required) expect(tool.parameters.required.length).toBeGreaterThan(0);
+    }
+    expect(Object.keys(body.session)).not.toContain("input_audio_transcription");
   });
 
   it("keeps voice and typed chat working when the database password is rejected", async () => {

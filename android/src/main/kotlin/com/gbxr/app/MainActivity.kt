@@ -88,6 +88,8 @@ class MainActivity : ComponentActivity() {
     private var missingAvatarIds by mutableStateOf<Set<String>>(emptySet())
     private val conversations = mutableMapOf<String, ConversationLog>()
     private val thinking = mutableSetOf<String>()
+    /** Latest voice problem per bot, shown small in the cloud instead of as the bot's words. */
+    private val voiceStatus = mutableMapOf<String, String>()
     private val deviceVoice by lazy { DeviceVoice(this) }
     private val talk = object : TalkSurface {
         override fun onUserWords(botId: String, text: String, partial: Boolean) {
@@ -99,6 +101,7 @@ class MainActivity : ComponentActivity() {
         }
         override fun onBotWords(botId: String, text: String, partial: Boolean) {
             runOnUiThread {
+                voiceStatus -= botId
                 conversation(botId).botWords(text, partial)
                 if (!partial) {
                     thinking -= botId
@@ -110,7 +113,8 @@ class MainActivity : ComponentActivity() {
         override fun onVoiceError(botId: String, message: String) {
             android.util.Log.e("GBXR", "Voice failed for $botId: $message")
             runOnUiThread {
-                conversation(botId).botWords(message, partial = false)
+                voiceStatus[botId] = "Voice: " + message.take(140)
+                thinking -= botId
                 refreshBubble(botId)
             }
         }
@@ -229,11 +233,13 @@ class MainActivity : ComponentActivity() {
 
     private fun refreshBubble(id: String) {
         val bot = bots.firstOrNull { it.id == id } ?: return
-        val log = conversations[id] ?: return
-        val history = log.history().joinToString("\n") { turn ->
-            (if (turn.fromUser) "You" else bot.name) + ": " + turn.text
+        val log = conversation(id)
+        // The cloud is small: the last few lines, each kept short.
+        val history = log.history().takeLast(4).joinToString("\n") { turn ->
+            val words = if (turn.text.length > 160) turn.text.take(157) + "…" else turn.text
+            (if (turn.fromUser) "You" else bot.name.substringBefore(' ')) + ": " + words
         }
-        stageRef?.showConversation(id, bot.name, id in thinking, history, log.userPartial, log.botPartial)
+        stageRef?.showConversation(id, bot.name, id in thinking, history, log.userPartial, log.botPartial, voiceStatus[id].orEmpty())
     }
 
     private fun handoffIfNamed(speakerId: String, text: String) {

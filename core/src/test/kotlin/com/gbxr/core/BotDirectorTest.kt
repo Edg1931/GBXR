@@ -56,8 +56,9 @@ class BotDirectorTest {
         override fun notifications() = pending.also { pending = emptyList() }
     }
 
-    private class Harness(roster: List<BotProfile>, pillBotId: String = "") {
+    private class Harness(roster: List<BotProfile>, pillBotId: String = "", voiceReady: Boolean = false) {
         val backend = FakeBackend()
+        val typed = mutableListOf<Pair<String, String>>()
         val said = mutableListOf<Pair<String, String>>()
         val phone = mutableListOf<Pair<String, String>>()
         val states = mutableListOf<Pair<String, BotState>>()
@@ -74,6 +75,8 @@ class BotDirectorTest {
             voice = { bot, _, listener ->
                 listeners[bot.id] = listener
                 object : VoiceLink {
+                    override val ready = voiceReady
+                    override fun sendUserText(text: String) { typed += bot.id to text }
                     override fun say(text: String) { said += bot.id to text }
                     override fun sendToolResult(callId: String, outputJson: String) { toolResults += outputJson }
                     override fun close() {}
@@ -166,6 +169,22 @@ class BotDirectorTest {
         h.director.summon("maggie")
         assertTrue(h.said.single().second.startsWith("While you were away: Task finished: report"))
         assertTrue(h.director.heldMessages("maggie").isEmpty())
+    }
+
+    @Test
+    fun typedWordsGoToTheLiveVoiceSoTheBotAnswersInItsOwnVoice() {
+        val h = Harness(roster, voiceReady = true)
+        h.director.summon("lisa")
+        h.director.sendUserText("lisa", "Can you hear me?")
+        assertEquals(listOf("lisa" to "Can you hear me?"), h.typed)
+    }
+
+    @Test
+    fun typedWordsUseTextChatWhenTheVoiceIsNotReady() {
+        val h = Harness(roster, voiceReady = false)
+        h.director.summon("lisa")
+        h.director.sendUserText("lisa", "Can you hear me?")
+        assertEquals(emptyList(), h.typed)
     }
 
     @Test

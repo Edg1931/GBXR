@@ -35,6 +35,8 @@ interface AvatarStage {
 
 /** A live voice conversation with one bot. */
 interface VoiceLink {
+    /** True once the realtime session accepted its config, so typed words get a spoken reply. */
+    val ready: Boolean get() = false
     fun say(text: String)
     fun sendUserText(text: String) {}
     fun sendToolResult(callId: String, outputJson: String)
@@ -123,6 +125,13 @@ class BotDirector(
         val line = text.trim()
         if (line.isEmpty()) return
         talk.onUserWords(botId, line, partial = false)
+        // With a live voice session the bot answers out loud in its own Grok voice,
+        // and the reply streams into the bubble from the transcript events.
+        val live = links[botId]
+        if (live != null && live.ready) {
+            live.sendUserText(line)
+            return
+        }
         io.execute {
             val reply = runCatching { backend.chat(botId, line, history) }.getOrElse {
                 talk.onVoiceError(botId, "Chat failed: ${it.javaClass.simpleName}: ${it.message}")
