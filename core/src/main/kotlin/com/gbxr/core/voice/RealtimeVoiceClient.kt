@@ -22,6 +22,8 @@ import java.util.Base64
 /** What the voice session reports back to the app. */
 interface VoiceListener {
     fun onConnected() {}
+    /** The server accepted the session config (`session.updated`). Safe to stream the mic now. */
+    fun onSessionReady() {}
     fun onUserSpeechStarted() {}
     fun onUserSpeechStopped() {}
     /** Raw PCM16 audio from the bot, to play and to drive lip-sync. */
@@ -49,22 +51,30 @@ interface VoiceListener {
  */
 class RealtimeVoiceClient(
     private val http: OkHttpClient,
-    private val url: String = "wss://api.x.ai/v1/realtime",
+    private val url: String = DEFAULT_URL,
+    /** Diagnostics that should reach logcat but not the wearer. */
+    private val log: (String) -> Unit = {},
 ) {
     private var socket: WebSocket? = null
     private val json = Json { ignoreUnknownKeys = true }
 
+    /** True once the server acknowledged our session config. */
+    @Volatile var ready: Boolean = false
+        private set
+    @Volatile private var session: JsonObject = JsonObject(emptyMap())
+    @Volatile private var retriedSetup = false
+    /** Last cumulative user transcript from `...input_audio_transcription.updated`. */
+    private var userSoFar = ""
+
     fun connect(clientSecret: String, session: JsonObject, listener: VoiceListener) {
+        this.session = session
         val request = Request.Builder()
             .url(url)
             .header("Sec-WebSocket-Protocol", "xai-client-secret.$clientSecret")
             .build()
         socket = http.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                webSocket.send(buildJsonObject {
-                    put("type", "session.update")
-                    put("session", session)
-                }.toString())
+                webSocket.send(sessionUpdate(session).toString())
                 listener.onConnected()
             }
 
@@ -120,16 +130,6 @@ class RealtimeVoiceClient(
         send(buildJsonObject { put("type", "response.create") })
     }
 
-    /** Ask the session to transcribe the microphone. A refusal is reported as an error and ignored. */
-    fun enableInputTranscript() {
-        send(buildJsonObject {
-            put("type", "session.update")
-            putJsonObject("session") {
-                putJsonObject("input_audio_transcription") { put("model", "whisper-1") }
-            }
-        })
-    }
-
     fun sendToolResult(callId: String, outputJson: String) {
         send(buildJsonObject {
             put("type", "conversation.item.create")
@@ -154,12 +154,26 @@ class RealtimeVoiceClient(
     internal fun dispatch(text: String, listener: VoiceListener) {
         val event = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
         when (event.str("type")) {
+            "session.updated" -> if (!ready) {
+                ready = true
+                listener.onSessionReady()
+            }
+            // Grok sends the cumulative transcript so far; the bubble wants the new words.
+            "conversation.item.input_audio_transcription.updated" -> event.str("transcript")?.let { all ->
+                if (all.startsWith(userSoFar)) {
+                    val added = all.substring(userSoFar.length)
+                    if (added.isNotEmpty()) listener.onUserTranscript(added, final = false)
+                }
+                userSoFar = all
+            }
             "input_audio_buffer.speech_started" -> listener.onUserSpeechStarted()
             "input_audio_buffer.speech_stopped" -> listener.onUserSpeechStopped()
             "conversation.item.input_audio_transcription.delta" ->
                 event.str("delta")?.let { listener.onUserTranscript(it, final = false) }
-            "conversation.item.input_audio_transcription.completed" ->
+            "conversation.item.input_audio_transcription.completed" -> {
+                userSoFar = ""
                 event.str("transcript")?.let { listener.onUserTranscript(it, final = true) }
+            }
             "response.audio.delta", "response.output_audio.delta" ->
                 event.str("delta")?.let { listener.onAudio(Base64.getDecoder().decode(it)) }
             "response.audio_transcript.delta", "response.output_audio_transcript.delta" ->
@@ -172,16 +186,49 @@ class RealtimeVoiceClient(
                 listener.onToolCall(callId, name, event.str("arguments") ?: "{}")
             }
             "response.done" -> listener.onResponseDone()
-            "error" -> listener.onError(
-                (event["error"] as? JsonObject)?.str("message") ?: text,
-            )
+            "error" -> onServerError(event, text, listener)
         }
+    }
+
+    /**
+     * A rejected `session.update` leaves the bot with no voice, no prompt and no
+     * tools. Retry once with only the fields every Grok voice model accepts, so
+     * the wearer can still talk; only a second failure reaches the bubble.
+     */
+    private fun onServerError(event: JsonObject, raw: String, listener: VoiceListener) {
+        val err = event["error"] as? JsonObject
+        val message = err?.str("message") ?: raw
+        val detail = listOfNotNull(err?.str("code"), err?.str("param")?.let { "param=$it" }, err?.str("event_id"))
+            .joinToString(" ")
+        log("Realtime error ($detail): $message")
+        val aboutSetup = err?.str("event_id") == SESSION_EVENT_ID || (!ready && err?.str("event_id") == null)
+        if (aboutSetup && !ready && !retriedSetup) {
+            retriedSetup = true
+            log("Session config rejected; retrying with voice, instructions and turn detection only")
+            socket?.send(sessionUpdate(minimalSession(session)).toString())
+            return
+        }
+        listener.onError(message)
+    }
+
+    private fun sessionUpdate(session: JsonObject): JsonObject = buildJsonObject {
+        put("type", "session.update")
+        put("event_id", SESSION_EVENT_ID)
+        put("session", session)
     }
 
     private fun JsonObject.str(key: String): String? =
         (this[key] as? JsonElement)?.let { runCatching { it.jsonPrimitive.contentOrNull }.getOrNull() }
 
     companion object {
+        const val DEFAULT_URL = "wss://api.x.ai/v1/realtime?model=grok-voice-latest"
+        internal const val SESSION_EVENT_ID = "gbxr_session_update"
+        private val MINIMAL_KEYS = setOf("voice", "instructions", "turn_detection", "audio")
+
+        /** The documented core of a Grok voice session, without tools or extras. */
+        fun minimalSession(session: JsonObject): JsonObject =
+            JsonObject(session.filterKeys { it in MINIMAL_KEYS })
+
         /**
          * Builds the `session.update` body for a bot. The backend returns this
          * ready-made (with tool schemas) from /v1/voice/session; this helper is
@@ -191,7 +238,14 @@ class RealtimeVoiceClient(
             put("voice", bot.voice)
             put("instructions", bot.instructions)
             putJsonObject("turn_detection") { put("type", "server_vad") }
+            put("audio", pcm24k())
             put("tools", tools)
         }
     }
+}
+
+/** 24 kHz PCM16 mono both ways: what the mic is resampled to and the speaker plays. */
+fun pcm24k(): JsonObject = buildJsonObject {
+    putJsonObject("input") { putJsonObject("format") { put("type", "audio/pcm"); put("rate", 24_000) } }
+    putJsonObject("output") { putJsonObject("format") { put("type", "audio/pcm"); put("rate", 24_000) } }
 }

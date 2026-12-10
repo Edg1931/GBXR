@@ -35,7 +35,11 @@ interface AvatarStage {
 
 /** A live voice conversation with one bot. */
 interface VoiceLink {
+    /** True once the realtime session accepted its config, so typed words get a spoken reply. */
+    val ready: Boolean get() = false
     fun say(text: String)
+    /** The wearer tapped Mic again: (re)open the microphone if it is not recording. */
+    fun listen() {}
     fun sendUserText(text: String) {}
     fun sendToolResult(callId: String, outputJson: String)
     fun close()
@@ -108,7 +112,9 @@ class BotDirector(
     fun summon(botId: String) {
         signal(botId, BotSignal.Wake)
         io.execute {
+            val existing = links[botId]
             val link = ensureVoice(bot(botId))
+            if (existing != null) existing.listen()
             val waiting = synchronized(held) { held.remove(botId) }
             if (link != null && !waiting.isNullOrEmpty()) {
                 link.say("While you were away: " + waiting.joinToString(" Also: "))
@@ -123,6 +129,13 @@ class BotDirector(
         val line = text.trim()
         if (line.isEmpty()) return
         talk.onUserWords(botId, line, partial = false)
+        // With a live voice session the bot answers out loud in its own Grok voice,
+        // and the reply streams into the bubble from the transcript events.
+        val live = links[botId]
+        if (live != null && live.ready) {
+            live.sendUserText(line)
+            return
+        }
         io.execute {
             val reply = runCatching { backend.chat(botId, line, history) }.getOrElse {
                 talk.onVoiceError(botId, "Chat failed: ${it.javaClass.simpleName}: ${it.message}")

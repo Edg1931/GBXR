@@ -18,11 +18,11 @@ interface ToolDef<A extends z.ZodTypeAny> {
   run(ctx: Ctx, args: z.infer<A>): Promise<unknown>;
 }
 
+// Shaped like xAI's documented function-tool example: no empty `required`, no `additionalProperties`.
 const obj = (properties: Record<string, object>, required: string[] = []) => ({
   type: "object",
   properties,
-  required,
-  additionalProperties: false,
+  ...(required.length ? { required } : {}),
 });
 const str = (description: string) => ({ type: "string", description });
 

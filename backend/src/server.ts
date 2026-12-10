@@ -145,6 +145,11 @@ export function buildServer(deps: Deps, authenticate: Authenticator, opts: { cro
         voice: ctx.bot.voice,
         instructions: `${ctx.bot.instructions}\n\nPersonality: ${ctx.bot.personality}\n${about.join(" ")}`,
         turn_detection: { type: "server_vad" },
+        // The headset records and plays 24 kHz PCM16 mono.
+        audio: {
+          input: { format: { type: "audio/pcm", rate: 24000 } },
+          output: { format: { type: "audio/pcm", rate: 24000 } },
+        },
         tools: toolSchemasFor(ctx.bot.tools),
       },
     };

@@ -88,6 +88,8 @@ class MainActivity : ComponentActivity() {
     private var missingAvatarIds by mutableStateOf<Set<String>>(emptySet())
     private val conversations = mutableMapOf<String, ConversationLog>()
     private val thinking = mutableSetOf<String>()
+    /** Latest voice problem per bot, shown small in the cloud instead of as the bot's words. */
+    private val voiceStatus = mutableMapOf<String, String>()
     private val deviceVoice by lazy { DeviceVoice(this) }
     private val talk = object : TalkSurface {
         override fun onUserWords(botId: String, text: String, partial: Boolean) {
@@ -99,6 +101,7 @@ class MainActivity : ComponentActivity() {
         }
         override fun onBotWords(botId: String, text: String, partial: Boolean) {
             runOnUiThread {
+                voiceStatus -= botId
                 conversation(botId).botWords(text, partial)
                 if (!partial) {
                     thinking -= botId
@@ -110,7 +113,8 @@ class MainActivity : ComponentActivity() {
         override fun onVoiceError(botId: String, message: String) {
             android.util.Log.e("GBXR", "Voice failed for $botId: $message")
             runOnUiThread {
-                conversation(botId).botWords(message, partial = false)
+                voiceStatus[botId] = "Voice: " + message.take(140)
+                thinking -= botId
                 refreshBubble(botId)
             }
         }
@@ -119,6 +123,26 @@ class MainActivity : ComponentActivity() {
             android.util.Log.w("GBXR", "No realtime audio for $botId; using on-device TTS")
             deviceVoice.speak(bot.name, bot.voice, bot.voicePitch, bot.voiceRate, text)
         }
+    }
+
+    private var voiceConnector: AndroidVoiceConnector? = null
+
+    private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        voiceConnector?.microphone = granted
+        plan = plan.copy(microphone = granted)
+        val id = selectedBotId ?: return@registerForActivityResult
+        if (granted) {
+            voiceStatus -= id
+            if (::director.isInitialized) director.summon(id) // reopen the mic now that it is allowed
+        } else {
+            voiceStatus[id] = "Voice: microphone permission is off. Turn it on in Settings > Apps > GBXR > Permissions."
+        }
+        refreshBubble(id)
+    }
+
+    private fun askForMic() {
+        runCatching { micPermission.launch(Manifest.permission.RECORD_AUDIO) }
+            .onFailure { android.util.Log.e("GBXR", "Could not ask for the microphone: ${it.javaClass.simpleName}") }
     }
 
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
@@ -229,11 +253,13 @@ class MainActivity : ComponentActivity() {
 
     private fun refreshBubble(id: String) {
         val bot = bots.firstOrNull { it.id == id } ?: return
-        val log = conversations[id] ?: return
-        val history = log.history().joinToString("\n") { turn ->
-            (if (turn.fromUser) "You" else bot.name) + ": " + turn.text
+        val log = conversation(id)
+        // The cloud is small: the last few lines, each kept short.
+        val history = log.history().takeLast(4).joinToString("\n") { turn ->
+            val words = if (turn.text.length > 160) turn.text.take(157) + "…" else turn.text
+            (if (turn.fromUser) "You" else bot.name.substringBefore(' ')) + ": " + words
         }
-        stageRef?.showConversation(id, bot.name, id in thinking, history, log.userPartial, log.botPartial)
+        stageRef?.showConversation(id, bot.name, id in thinking, history, log.userPartial, log.botPartial, voiceStatus[id].orEmpty())
     }
 
     private fun handoffIfNamed(speakerId: String, text: String) {
@@ -338,10 +364,19 @@ class MainActivity : ComponentActivity() {
 
     private suspend fun runSession(granted: StartupPlan) {
         plan = granted
-        val voice = AndroidVoiceConnector(http, granted.microphone) { botId, level ->
+        val voice = AndroidVoiceConnector(this, http, granted.microphone) { botId, level ->
             crew.mouth[botId] = level
             stageRef?.setMouth(botId, level)
         }
+        voiceConnector = voice
+        voice.onMicStatus = { botId, line ->
+            runOnUiThread {
+                if (line == null) voiceStatus -= botId else voiceStatus[botId] = line
+                refreshBubble(botId)
+            }
+        }
+        voice.onMicLevel = { botId, level -> runOnUiThread { stageRef?.setMicLevel(botId, level) } }
+        voice.requestMicPermission = { runOnUiThread { askForMic() } }
         voice.spatialize = { botId, track -> stageRef?.spatialize(botId, track) }
         val frames = CameraXFrames()
         val meter = SceneChangeMeter()
