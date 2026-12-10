@@ -303,6 +303,12 @@ class XrStage(private val activity: ComponentActivity) {
         }.onFailure { Log.e(TAG, "Conversation bubble failed for $id: ${it.javaClass.simpleName}: ${it.message}") }
     }
 
+    /** Live mic loudness in the cloud of the selected bot; -1 hides the meter. */
+    fun setMicLevel(botId: String, level: Float) {
+        if (botId != selectedId) return
+        runCatching { talkCard?.setMicLevel(level) }
+    }
+
     fun spatialize(botId: String, track: AudioTrack) {
         val entity = avatars[botId] ?: return
         runCatching {

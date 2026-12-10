@@ -36,6 +36,10 @@ class OverheadCard(
     private val historyView = label(activity, 9.5f, Typeface.NORMAL).apply { setTextColor(INK) }
     private val liveView = label(activity, 9.5f, Typeface.ITALIC).apply { setTextColor(Color.parseColor("#374151")) }
     private val statusView = label(activity, 8f, Typeface.NORMAL).apply { setTextColor(Color.parseColor("#B45309")) }
+    private val meterView = label(activity, 9f, Typeface.NORMAL).apply {
+        setTextColor(Color.parseColor("#047857"))
+        visibility = View.GONE
+    }
     private val field = EditText(activity).apply {
         hint = "Type a thought…"
         setHintTextColor(Color.parseColor("#9CA3AF"))
@@ -59,6 +63,7 @@ class OverheadCard(
         addView(historyView)
         addView(liveView)
         addView(statusView)
+        addView(meterView)
         addView(field)
         addView(LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -110,6 +115,17 @@ class OverheadCard(
         liveView.visibility = if (liveView.text.isNullOrBlank()) View.GONE else View.VISIBLE
         statusView.text = status
         statusView.visibility = if (status.isBlank()) View.GONE else View.VISIBLE
+    }
+
+    /** A tiny mic meter: "Mic ▮▮▮▯▯▯▯▯". Flat at zero means no audio is arriving. -1 hides it. */
+    fun setMicLevel(level: Float) {
+        if (level < 0f) {
+            meterView.visibility = View.GONE
+            return
+        }
+        val bars = (level.coerceIn(0f, 1f) * 10).toInt()
+        meterView.text = "Mic " + "▮".repeat(bars) + "▯".repeat(10 - bars) + if (level == 0f) "  (no sound)" else ""
+        meterView.visibility = View.VISIBLE
     }
 
     private fun chip(activity: ComponentActivity, title: String, click: () -> Unit) = TextView(activity).apply {

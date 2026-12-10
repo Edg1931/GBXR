@@ -38,6 +38,8 @@ interface VoiceLink {
     /** True once the realtime session accepted its config, so typed words get a spoken reply. */
     val ready: Boolean get() = false
     fun say(text: String)
+    /** The wearer tapped Mic again: (re)open the microphone if it is not recording. */
+    fun listen() {}
     fun sendUserText(text: String) {}
     fun sendToolResult(callId: String, outputJson: String)
     fun close()
@@ -110,7 +112,9 @@ class BotDirector(
     fun summon(botId: String) {
         signal(botId, BotSignal.Wake)
         io.execute {
+            val existing = links[botId]
             val link = ensureVoice(bot(botId))
+            if (existing != null) existing.listen()
             val waiting = synchronized(held) { held.remove(botId) }
             if (link != null && !waiting.isNullOrEmpty()) {
                 link.say("While you were away: " + waiting.joinToString(" Also: "))

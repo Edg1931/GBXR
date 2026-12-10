@@ -125,6 +125,26 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var voiceConnector: AndroidVoiceConnector? = null
+
+    private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        voiceConnector?.microphone = granted
+        plan = plan.copy(microphone = granted)
+        val id = selectedBotId ?: return@registerForActivityResult
+        if (granted) {
+            voiceStatus -= id
+            if (::director.isInitialized) director.summon(id) // reopen the mic now that it is allowed
+        } else {
+            voiceStatus[id] = "Voice: microphone permission is off. Turn it on in Settings > Apps > GBXR > Permissions."
+        }
+        refreshBubble(id)
+    }
+
+    private fun askForMic() {
+        runCatching { micPermission.launch(Manifest.permission.RECORD_AUDIO) }
+            .onFailure { android.util.Log.e("GBXR", "Could not ask for the microphone: ${it.javaClass.simpleName}") }
+    }
+
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
         lifecycleScope.launch {
             try {
@@ -344,10 +364,19 @@ class MainActivity : ComponentActivity() {
 
     private suspend fun runSession(granted: StartupPlan) {
         plan = granted
-        val voice = AndroidVoiceConnector(http, granted.microphone) { botId, level ->
+        val voice = AndroidVoiceConnector(this, http, granted.microphone) { botId, level ->
             crew.mouth[botId] = level
             stageRef?.setMouth(botId, level)
         }
+        voiceConnector = voice
+        voice.onMicStatus = { botId, line ->
+            runOnUiThread {
+                if (line == null) voiceStatus -= botId else voiceStatus[botId] = line
+                refreshBubble(botId)
+            }
+        }
+        voice.onMicLevel = { botId, level -> runOnUiThread { stageRef?.setMicLevel(botId, level) } }
+        voice.requestMicPermission = { runOnUiThread { askForMic() } }
         voice.spatialize = { botId, track -> stageRef?.spatialize(botId, track) }
         val frames = CameraXFrames()
         val meter = SceneChangeMeter()

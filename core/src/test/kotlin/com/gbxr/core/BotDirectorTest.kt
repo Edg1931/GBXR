@@ -59,6 +59,7 @@ class BotDirectorTest {
     private class Harness(roster: List<BotProfile>, pillBotId: String = "", voiceReady: Boolean = false) {
         val backend = FakeBackend()
         val typed = mutableListOf<Pair<String, String>>()
+        var listens = 0
         val said = mutableListOf<Pair<String, String>>()
         val phone = mutableListOf<Pair<String, String>>()
         val states = mutableListOf<Pair<String, BotState>>()
@@ -76,6 +77,7 @@ class BotDirectorTest {
                 listeners[bot.id] = listener
                 object : VoiceLink {
                     override val ready = voiceReady
+                    override fun listen() { listens++ }
                     override fun sendUserText(text: String) { typed += bot.id to text }
                     override fun say(text: String) { said += bot.id to text }
                     override fun sendToolResult(callId: String, outputJson: String) { toolResults += outputJson }
@@ -177,6 +179,15 @@ class BotDirectorTest {
         h.director.summon("lisa")
         h.director.sendUserText("lisa", "Can you hear me?")
         assertEquals(listOf("lisa" to "Can you hear me?"), h.typed)
+    }
+
+    @Test
+    fun tappingMicAgainReopensTheMicrophoneOnTheSameSession() {
+        val h = Harness(roster)
+        h.director.summon("lisa")
+        assertEquals(0, h.listens)
+        h.director.summon("lisa")
+        assertEquals(1, h.listens)
     }
 
     @Test
